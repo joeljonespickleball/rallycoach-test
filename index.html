@@ -513,7 +513,33 @@ function lastSessionRecap(c){
   if(!rows.length)return '';
   return '<div class="card recap"><h3 style="margin:0 0 8px">Last Session Recap</h3>'+rows.join('')+'<div class="actions"><button class="btn secondary small" onclick="openLesson(\''+c.id+'\')">＋ Record next lesson</button></div></div>';
 }
-function buildLessonSummary(c,n){
+/* --- v56: starter drill library + drill in the Post-Lesson Summary --- */
+var DRILLS=[
+{name:'Dink Ladder',skills:['Dinking'],desc:'Cross-court dink rally — move one step back after every 10 in a row. 3 sets.'},
+{name:'Dead Paddle',skills:['Dinking','Resets'],desc:'Dink rally with a soft, quiet paddle — no swinging, just placement. 5 minutes.'},
+{name:'Cross-court dink rally',skills:['Dinking'],desc:'Trade cross-court dinks with a partner, aiming for the kitchen corners. First to 20.'},
+{name:'Third-shot drop ladder',skills:['Drops'],desc:'Drop from the baseline, then mid-court, then closer — 10 good drops from each spot.'},
+{name:'Drop and advance',skills:['Drops','Transition'],desc:'Hit a third-shot drop, then move in behind it. 10 reps each side.'},
+{name:'Reset rally',skills:['Resets'],desc:'Partner drives at you from mid-court — reset every ball softly into the kitchen. 5 minutes.'},
+{name:'Block and reset',skills:['Resets','Volleys'],desc:'Block hard balls, then reset the next one into the kitchen. 10 reps.'},
+{name:'Volley-volley rally',skills:['Volleys'],desc:'Quick volleys back and forth at the kitchen, no dinks. First to 15.'},
+{name:'Punch volley targets',skills:['Volleys'],desc:'Punch volleys at two targets (feet and sideline). 10 each.'},
+{name:'Serve placement targets',skills:['Serve'],desc:'Serve 10 balls at each corner target. Count how many land in.'},
+{name:'Serve and third',skills:['Serve','Drops'],desc:'Serve, then hit a third-shot drop off the return. 10 reps.'},
+{name:'Deep return targets',skills:['Return'],desc:'Return deep to the back third, alternating corners. 10 each side.'},
+{name:'Return and move in',skills:['Return','Transition'],desc:'Return deep and move straight to the kitchen. 10 reps.'},
+{name:'Drive and crash',skills:['Drives','Transition'],desc:'Drive deep, then crash the kitchen on the next ball. 10 reps.'},
+{name:'Split-step ladder',skills:['Footwork'],desc:'Split-step on every opponent contact, then shuffle to the ball. 5 minutes of rallies.'},
+{name:'Kitchen side-shuffle',skills:['Footwork'],desc:'Shuffle side to side along the kitchen line, dinking as you go. 3 minutes.'},
+{name:'Transition zone rally',skills:['Transition'],desc:'Rally from the transition zone — no retreating past mid-court. 5 minutes.'},
+{name:'Target practice game',skills:['Shot selection','Strategy'],desc:'Play a game where only shots to a called target count. First to 11.'},
+{name:'Call every ball',skills:['Communication'],desc:'Doubles: call "mine" or "yours" on every ball. Play 2 games.'}
+];
+function drillKeyForSkill(s){s=String(s||'').toLowerCase();if(s.indexOf('dink')>=0)return 'Dinking';if(s.indexOf('drop')>=0)return 'Drops';if(s.indexOf('reset')>=0)return 'Resets';if(s.indexOf('volley')>=0)return 'Volleys';if(s.indexOf('serve')>=0)return 'Serve';if(s.indexOf('return')>=0)return 'Return';if(s.indexOf('footwork')>=0)return 'Footwork';if(s.indexOf('transition')>=0)return 'Transition';if(s.indexOf('drive')>=0)return 'Drives';if(s.indexOf('kitchen')>=0||s.indexOf('non-volley')>=0)return 'Dinking';if(s.indexOf('shot selection')>=0)return 'Shot selection';if(s.indexOf('strategy')>=0)return 'Strategy';if(s.indexOf('communication')>=0)return 'Communication';if(s.indexOf('position')>=0)return 'Transition';return null}
+function suggestDrill(c,n){var next=n?lessonNextFocus(n):'';var key=next?drillKeyForSkill(next):null;if(!key){var low=lowestSkill(c);if(low)key=drillKeyForSkill(low.s)}var pool=key?DRILLS.filter(function(d){return d.skills.indexOf(key)>=0}):[];return (pool[0]||DRILLS[0])}
+function summaryDrillChanged(){var d=lessonSummaryData();if(!d)return;var sel=document.getElementById('summaryDrill');if(sel)window._summaryDrill=sel.value;var s=buildLessonSummary(d.c,d.n,DRILLS.find(function(x){return x.name===window._summaryDrill})||d.drill);var pre=document.getElementById('summaryPre');if(pre)pre.textContent=s.text}
+
+function buildLessonSummary(c,n,drill){
   var sc=ratingScale(c);
   var rated=allSkillNames().filter(function(s){return ((c.ratings||{})[s]||0)>0});
   var low=lowestSkill(c);
@@ -529,12 +555,13 @@ function buildLessonSummary(c,n){
   else{lines.push('Your ratings: no scores updated yet — your coach will add them at your next evaluation.')}
   if(next)lines.push('','#1 focus: '+next);
   else if(low)lines.push('','#1 focus: '+skillShort(low.s)+' ('+low.v+'/'+sc+')');
+  if(drill)lines.push('','Practice at home: '+drill.name+' — '+drill.desc);
   if(diagrams.length){lines.push('','Whiteboard: '+diagrams.map(function(d){return d.title||'Whiteboard diagram'}).join(', '));lines.push('Your diagram is attached.')}
   lines.push('','— Joel Jones','Pickleball Instruction — Sault Ste. Marie and Northern Ontario','joeljonespickleball.netlify.app');
   return {subject:'Your lesson summary — '+c.name,text:lines.join('\n')};
 }
-function lessonSummaryData(){var s=window._summaryLesson;if(!s)return null;var c=clients.find(function(x){return x.id===s.cid});if(!c)return null;var n=(c.notes||[]).find(function(x){return x.lid===s.lid});if(!n)return null;return {c:c,n:n,s:buildLessonSummary(c,n)}}
-function openLessonSummary(pid,lid){var c=clients.find(function(x){return x.id===pid});if(!c)return;var n=(c.notes||[]).find(function(x){return x.lid===lid});if(!n)return;window._summaryLesson={cid:pid,lid:lid};var s=buildLessonSummary(c,n);openModal('Post-lesson summary','<p class="subtle" style="margin-top:0">Student-facing version for '+esc(c.name)+' — coach notes, payment and package details are left out.</p><pre class="summarypre">'+esc(s.text)+'</pre><div class="actions"><button class="btn" onclick="copyLessonSummary()">Copy text</button><button class="btn secondary" onclick="shareLessonSummary()">Share…</button><button class="btn secondary" onclick="emailLessonSummary()">Email</button></div>')}
+function lessonSummaryData(){var s=window._summaryLesson;if(!s)return null;var c=clients.find(function(x){return x.id===s.cid});if(!c)return null;var n=(c.notes||[]).find(function(x){return x.lid===s.lid});if(!n)return null;var drill=DRILLS.find(function(x){return x.name===window._summaryDrill})||suggestDrill(c,n);return {c:c,n:n,drill:drill,s:buildLessonSummary(c,n,drill)}}
+function openLessonSummary(pid,lid){var c=clients.find(function(x){return x.id===pid});if(!c)return;var n=(c.notes||[]).find(function(x){return x.lid===lid});if(!n)return;window._summaryLesson={cid:pid,lid:lid};var drill=suggestDrill(c,n);window._summaryDrill=drill.name;var s=buildLessonSummary(c,n,drill);openModal('Post-lesson summary','<p class="subtle" style="margin-top:0">Student-facing version for '+esc(c.name)+' — coach notes, payment and package details are left out.</p><div class="field"><label>Drill to practice</label><select id="summaryDrill" onchange="summaryDrillChanged()">'+DRILLS.map(function(d){return '<option value="'+esc(d.name)+'"'+(d.name===drill.name?' selected':'')+'>'+esc(d.name)+' — '+esc(d.desc)+'</option>'}).join('')+'</select></div><pre class="summarypre" id="summaryPre">'+esc(s.text)+'</pre><div class="actions"><button class="btn" onclick="copyLessonSummary()">Copy text</button><button class="btn secondary" onclick="shareLessonSummary()">Share…</button><button class="btn secondary" onclick="emailLessonSummary()">Email</button></div>')}
 async function copyLessonSummary(){var d=lessonSummaryData();if(!d)return;try{await navigator.clipboard.writeText(d.s.text);toast('Summary copied')}catch(e){var ta=document.createElement('textarea');ta.value=d.s.text;document.body.appendChild(ta);ta.select();try{document.execCommand('copy');toast('Summary copied')}catch(e2){toast('Copy failed — select the text manually')}ta.remove()}}
 async function shareLessonSummary(){var d=lessonSummaryData();if(!d)return;var files=[];var diags=(d.n&&d.n.diagrams)||[];for(var i=0;i<diags.length;i++){var b=await wbBoardPng(diags[i].board);if(b)files.push(new File([b],('whiteboard-'+(diags[i].title||'diagram')).toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'')+'.png',{type:'image/png'}))}if(!navigator.share){toast('Sharing is not available here — use Copy text or Email');return}try{var opts={title:d.s.subject,text:d.s.text};if(files.length&&navigator.canShare&&navigator.canShare({files:files}))opts.files=files;await navigator.share(opts)}catch(e){if(e&&e.name==='AbortError')return;toast('Sharing failed — use Copy text or Email')}}
 function wbDownloadDiagrams(diags){if(!diags||!diags.length)return;diags.forEach(function(d){wbBoardPng(d.board).then(function(blob){if(!blob)return;var a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=('whiteboard-'+(d.title||'diagram')).toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'')+'.png';document.body.appendChild(a);a.click();a.remove();setTimeout(function(){URL.revokeObjectURL(a.href)},5000)})});toast('Diagram downloaded — attach it in Mail',6000)}

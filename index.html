@@ -9,6 +9,10 @@
 <meta name="apple-mobile-web-app-title" content="RallyCoach">
 <link rel="apple-touch-icon" href="icons/icon-192.png">
 <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
+
 
 <title>RallyCoach — Courtside coaching</title>
 <style>
@@ -84,7 +88,86 @@ body.wb-fs-open{overflow:hidden}
 .ratebtns{display:flex;flex-wrap:wrap;gap:8px;margin:6px 0 10px}
 .ratebtn{flex:1 1 17%;min-height:52px;border-radius:12px;border:1px solid var(--line);background:#fff;font-size:18px;font-weight:900;color:var(--ink)}
 .ratebtn.sel{background:var(--green);color:#fff;border-color:var(--green)}
-</style></head>
+</style><!-- v52 design refresh: CSS-only. No markup, logic, Supabase calls or copy changed. -->
+<style>
+:root{
+  --ink:#0e1e24; --muted:#687b78; --green:#0b7a87; --green2:#07222c;
+  --lime:#d9f24f; --mint:#e6f2f2; --bg:#f4f7f7; --card:#ffffff; --line:#e2eaea;
+  --shadow:0 1px 2px rgba(11,31,42,.04),0 10px 28px rgba(11,31,42,.06);
+  --shadow-lg:0 2px 6px rgba(11,31,42,.05),0 18px 44px rgba(11,31,42,.12);
+  --ease:cubic-bezier(.22,1,.36,1);
+}
+html{scroll-behavior:smooth}
+body{-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility;font-feature-settings:"cv11","ss01"}
+.app{padding-bottom:112px}
+/* Header: calmer gradient, softer glass glance card */
+.top{border-radius:0 0 32px 32px;background-image:radial-gradient(120% 90% at 92% 0%,rgba(217,242,79,.20),transparent 42%),linear-gradient(118deg,#071e28 0%,#0a3542 52%,#0b7a87 100%)}
+.top::after{content:"";position:absolute;inset:auto 0 0 0;height:1px;background:linear-gradient(90deg,transparent,rgba(255,255,255,.25),transparent)}
+.glance{background:rgba(255,255,255,.09);border:1px solid rgba(255,255,255,.16);border-radius:20px;backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);box-shadow:0 10px 28px rgba(4,20,26,.18)}
+.glance .gstats strong{font-size:24px;font-weight:800;letter-spacing:-.8px;font-variant-numeric:tabular-nums}
+.welcome h1{letter-spacing:-1.6px;font-weight:800}
+.brand{letter-spacing:-.9px}
+.pill{background:rgba(255,255,255,.10);border-color:rgba(255,255,255,.18);backdrop-filter:blur(8px)}
+/* Cards & stats: softer radius, layered shadow, gentle lift */
+.stat,.card{border-radius:20px;border:1px solid rgba(226,234,234,.9);box-shadow:var(--shadow);transition:transform .25s var(--ease),box-shadow .25s var(--ease),border-color .25s var(--ease)}
+@media (hover:hover){.stat:hover,.card:hover{transform:translateY(-2px);box-shadow:var(--shadow-lg)}}
+.stat strong{font-variant-numeric:tabular-nums;font-weight:800}
+.stat:after{width:56px;height:56px;background:radial-gradient(circle at 30% 30%,#e6f2f2,#d9ecec);opacity:.9}
+/* View change: fade + rise instead of a hard cut */
+.view.active{animation:viewIn .32s var(--ease) both}
+@keyframes viewIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+/* Buttons & inputs: bigger targets, rounder, springy press */
+.btn{border-radius:14px;padding:13px 16px;letter-spacing:-.1px;transition:transform .18s var(--ease),box-shadow .2s var(--ease),filter .2s var(--ease)}
+.btn:hover{filter:brightness(1.05)}
+.btn:active{transform:scale(.97)}
+.btn.secondary{background:#e6f2f2}
+.search,.field input,.field select,.field textarea{border-radius:14px;padding:13px 14px;transition:border-color .2s var(--ease),box-shadow .2s var(--ease)}
+.search:focus,.field input:focus,.field select:focus,.field textarea:focus{box-shadow:0 0 0 4px rgba(11,122,135,.14)}
+/* Player rows: hover state, rounder avatars */
+.client{border-radius:16px;padding:14px 10px;transition:background .2s var(--ease),transform .2s var(--ease)}
+@media (hover:hover){.client:hover{background:#f8fbfb}}
+.avatar{border-radius:16px;background:linear-gradient(135deg,#e6f2f2,#d5ecec);box-shadow:inset 0 0 0 1px rgba(11,122,135,.08)}
+.badge{padding:7px 11px;letter-spacing:.1px}
+.bar{height:6px;background:#e9f0f0}
+.bar i{background:linear-gradient(90deg,#0b7a87,#7cc7a8 60%,#d9f24f)}
+/* Floating pill nav instead of a full-width bar */
+.nav{left:50%;right:auto;transform:translateX(-50%);bottom:calc(12px + env(safe-area-inset-bottom));width:min(680px,calc(100% - 24px));background:rgba(255,255,255,.88);backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px);border:1px solid rgba(226,234,234,.9);border-radius:26px;box-shadow:var(--shadow-lg);padding:6px 8px}
+.navinner{justify-content:space-between}
+.nav button{border-radius:18px;padding:7px 10px;min-width:56px;transition:background .2s var(--ease),color .2s var(--ease),transform .18s var(--ease)}
+.nav button:active{transform:scale(.94)}
+.nav button.active{background:#e6f2f2;color:var(--green)}
+.nav button.active b{color:var(--green)}
+/* Modal sheet: slides up, backdrop blurs */
+.modal{background:rgba(7,34,43,.45);backdrop-filter:blur(3px)}
+.modal.open .sheet{animation:sheetUp .34s var(--ease) both}
+@keyframes sheetUp{from{opacity:.6;transform:translateY(28px)}to{opacity:1;transform:none}}
+.sheet{border-radius:26px 26px 0 0;padding:22px 20px calc(20px + env(safe-area-inset-bottom));box-shadow:var(--shadow-lg)}
+.close{transition:transform .2s var(--ease),background .2s var(--ease)}
+.close:active{transform:scale(.92)}
+/* Toast: slides up */
+.toast{border-radius:14px;box-shadow:var(--shadow-lg);animation:toastIn .28s var(--ease) both}
+@keyframes toastIn{from{opacity:0;transform:translate(-50%,10px)}to{opacity:1;transform:translate(-50%,0)}}
+/* Eval rows & rating buttons: clearer selected state */
+.evalbox{border-radius:18px}
+.ratebtn{transition:transform .16s var(--ease),background .18s var(--ease),border-color .18s var(--ease),color .18s var(--ease)}
+.ratebtn:active{transform:scale(.94)}
+.ratebtn.sel{box-shadow:0 6px 16px rgba(11,122,135,.28)}
+.evalhead{transition:opacity .15s var(--ease)}
+/* Whiteboard tools */
+.wb-tool{border-radius:14px;transition:transform .16s var(--ease),background .18s var(--ease),color .18s var(--ease)}
+.wb-tool:active{transform:scale(.96)}
+#wbWrap{border-radius:20px}
+/* Bars that float above the nav need to clear the new pill nav */
+#queueBar{bottom:calc(96px + env(safe-area-inset-bottom))}
+#updateBar{bottom:calc(158px + env(safe-area-inset-bottom))}
+.toast{bottom:calc(104px + env(safe-area-inset-bottom))}
+/* Focus you can actually see, motion you can turn off */
+:focus-visible{outline:2px solid #0b7a87;outline-offset:2px}
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation-duration:.01ms !important;transition-duration:.01ms !important;scroll-behavior:auto !important}
+}
+</style>
+</head>
 <body class="locked"><div id="authGate"><div class="authcard">
 <div id="authForm">
 <img src="logo-full.png" alt="RallyCoach — Powered by CourtIQ" style="width:min(300px,85%);display:block;margin:2px auto 12px">

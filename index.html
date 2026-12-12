@@ -109,6 +109,9 @@ body{-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility;font-f
 .welcome h1{letter-spacing:-1.6px;font-weight:800}
 .brand{letter-spacing:-.9px}
 .pill{background:rgba(255,255,255,.10);border-color:rgba(255,255,255,.18);backdrop-filter:blur(8px)}
+button.pill{cursor:pointer;font:inherit}
+.top-logo-bg{position:absolute;inset:0;background-size:cover;background-position:center;opacity:.32;z-index:0;pointer-events:none}
+.top.has-club-logo .topline,.top.has-club-logo .topflex{position:relative;z-index:1}
 /* Cards & stats: softer radius, layered shadow, gentle lift */
 .stat,.card{border-radius:20px;border:1px solid rgba(226,234,234,.9);box-shadow:var(--shadow);transition:transform .25s var(--ease),box-shadow .25s var(--ease),border-color .25s var(--ease)}
 @media (hover:hover){.stat:hover,.card:hover{transform:translateY(-2px);box-shadow:var(--shadow-lg)}}
@@ -230,7 +233,7 @@ body{-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility;font-f
 <div id="updateBar"><div class="grow"><b>New RallyCoach version ready.</b><br>Refresh to update.</div><button id="updateBtn">Refresh</button><button id="updateLater">Later</button></div>
 <div id="queueBar"><div class="grow" id="queueText"></div><button id="queueSync">Sync now</button></div>
 <div class="app">
-<header class="top"><div class="topline"><div><div class="brandlock"><div class="brandmark"><img src="logo-shield.png" alt="RallyCoach shield logo"></div><div><div class="brand">RALLY<span>COACH</span></div><div class="tagline">POWERED BY COURTIQ</div></div></div></div><span class="pill">Instructor workspace</span></div><div class="topflex"><div class="welcome"><small>YOUR COACHING COMMAND CENTER</small><h1>Make every lesson count.<br>Move every player forward.</h1><p>Player development, lesson history, and coaching insights... All in one place.</p></div><aside class="glance"><h3>AT A GLANCE</h3><div class="gstats"><div class="tap" title="Open reports" onclick="showView('reports')"><small>7 days</small><strong id="hdrWeek">0</strong></div><div class="tap" title="Open reports" onclick="showView('reports')"><small>This month</small><strong id="hdrMonth">0</strong></div><div class="tap" title="Show players who need a check-in" onclick="goPlayers('checkin')"><small>Check-in</small><strong id="hdrCheck">0</strong></div></div></aside></div></header>
+<header class="top" id="appHeader"><div class="top-logo-bg" id="topLogoBg" style="display:none"></div><div class="topline"><div><div class="brandlock"><div class="brandmark"><img src="logo-shield.png" alt="RallyCoach shield logo"></div><div><div class="brand">RALLY<span>COACH</span></div><div class="tagline">POWERED BY COURTIQ</div></div></div></div><span style="display:flex;gap:8px;align-items:center"><span class="pill" id="clubPill">Instructor workspace</span><button type="button" class="pill" id="clubLogoBtn" style="display:none" onclick="openClubLogoSettings()">Club logo</button></span></div><div class="topflex"><div class="welcome"><small>YOUR COACHING COMMAND CENTER</small><h1>Make every lesson count.<br>Move every player forward.</h1><p>Player development, lesson history, and coaching insights... All in one place.</p></div><aside class="glance"><h3>AT A GLANCE</h3><div class="gstats"><div class="tap" title="Open reports" onclick="showView('reports')"><small>7 days</small><strong id="hdrWeek">0</strong></div><div class="tap" title="Open reports" onclick="showView('reports')"><small>This month</small><strong id="hdrMonth">0</strong></div><div class="tap" title="Show players who need a check-in" onclick="goPlayers('checkin')"><small>Check-in</small><strong id="hdrCheck">0</strong></div></div></aside></div></header>
 <main class="content">
 <section id="dashboard" class="view active"><div class="stats"><div class="stat tap" title="Open players" onclick="goPlayers(null)"><small>Active clients</small><strong id="statClients">0</strong></div><div class="stat tap" title="Open reports" onclick="showView('reports')"><small>Lessons delivered</small><strong id="statLessons">0</strong></div><div class="stat tap" title="Open groups" onclick="showView('groups')"><small>Group sessions</small><strong id="statGroups">0</strong></div><div class="stat tap" title="Show players who need a check-in" onclick="goPlayers('checkin')"><small>Need a check-in</small><strong id="statCheck">0</strong></div></div>
 <div id="unpaidWrap"></div>
@@ -342,6 +345,22 @@ function knownOffline(){return typeof wasOffline!=='undefined'&&wasOffline}
 function rcRole(){return String((window.RC&&RC.role)||'coach').toLowerCase()}
 function rcIsAdmin(){return rcRole()==='owner'||rcRole()==='admin'}
 function rcRequireAdmin(action){if(rcIsAdmin())return true;toast('Only a club owner or admin can '+action);return false}
+/* v67 header club name + club logo (TEST ONLY, on-device first version).
+   Club name: fetched for the current org at sign-in (see rcVerifyAndLoad)
+   and shown in the header pill as "<Club name> · <Role>".
+   Club logo: owner/admin only. The logo is stored per-org in localStorage
+   on this device (key rallycoach-club-logo:<orgId>) and shown as a faded
+   background layer behind the header. No logo = standard gradient. */
+function rcOrgName(){return (window.RC&&RC.orgNames&&RC.orgNames[RC.org])||(window.RC&&RC.org)||''}
+function rcRoleLabel(){const r=rcRole();return r?r.charAt(0).toUpperCase()+r.slice(1):''}
+function renderHeaderClub(){const pill=document.getElementById('clubPill');if(pill){const n=rcOrgName();pill.textContent=n?(n+' \u00b7 '+rcRoleLabel()):'Instructor workspace';}const btn=document.getElementById('clubLogoBtn');if(btn)btn.style.display=rcIsAdmin()?'':'none';applyClubLogo();}
+function clubLogoKey(){return (window.RC&&RC.org)?('rallycoach-club-logo:'+RC.org):null}
+function applyClubLogo(){const hdr=document.getElementById('appHeader'),bg=document.getElementById('topLogoBg');if(!hdr||!bg)return;let data=null;try{const k=clubLogoKey();data=k?localStorage.getItem(k):null}catch(e){data=null}if(data){bg.style.backgroundImage='url("'+data.replace(/"/g,'%22')+'")';bg.style.display='block';hdr.classList.add('has-club-logo');}else{bg.style.backgroundImage='';bg.style.display='none';hdr.classList.remove('has-club-logo');}}
+function openClubLogoSettings(){if(!rcIsAdmin()){toast('Only a club owner or admin can set the club logo');return}let cur=null;try{const k=clubLogoKey();cur=k?localStorage.getItem(k):null}catch(e){cur=null}openModal('Club logo','<p style="margin-top:0">Set a logo as the faded background behind the header for <b>'+esc(rcOrgName())+'</b>. This is saved on this device only for now.</p><div id="clubLogoPreview">'+(cur?'<img src="'+cur+'" alt="Current club logo" style="width:100%;border-radius:12px;display:block">':'<p class="hint">No logo set \u2014 the header uses the standard gradient.</p>')+'</div><div class="field"><label>Choose a logo image</label><input id="clubLogoFile" type="file" accept="image/*" onchange="previewClubLogoFile(this)"></div><p class="hint">JPG or PNG. It is resized to fit and stored on this device.</p><div class="actions"><button class="btn" onclick="saveClubLogo()">Save logo</button>'+(cur?'<button class="btn secondary" onclick="removeClubLogo()">Remove logo</button>':'')+'<button class="btn secondary" onclick="closeModal()">Cancel</button></div>')}
+function previewClubLogoFile(input){const f=input&&input.files&&input.files[0];if(!f)return;const r=new FileReader();r.onload=()=>{downscaleClubLogo(r.result,(data)=>{if(!data){toast('Could not read that image');return}window._clubLogoDraft=data;const pv=document.getElementById('clubLogoPreview');if(pv)pv.innerHTML='<img src="'+data+'" alt="Logo preview" style="width:100%;border-radius:12px;display:block">';})};r.readAsDataURL(f)}
+function downscaleClubLogo(dataUrl,cb){const img=new Image();img.onload=()=>{try{const max=1200;const s=Math.min(1,max/Math.max(img.width,img.height));const c=document.createElement('canvas');c.width=Math.max(1,Math.round(img.width*s));c.height=Math.max(1,Math.round(img.height*s));const x=c.getContext('2d');x.drawImage(img,0,0,c.width,c.height);cb(c.toDataURL('image/jpeg',0.82));}catch(e){cb(dataUrl)}};img.onerror=()=>cb(null);img.src=dataUrl}
+function saveClubLogo(){const data=window._clubLogoDraft;if(!data){toast('Choose a logo image first');return}try{const k=clubLogoKey();if(!k){toast('Sign in to a club first');return}localStorage.setItem(k,data);}catch(e){toast('Logo is too large to save on this device \u2014 try a smaller image');return}window._clubLogoDraft=null;applyClubLogo();closeModal();toast('Club logo set for '+rcOrgName())}
+function removeClubLogo(){try{const k=clubLogoKey();if(k)localStorage.removeItem(k);}catch(e){}window._clubLogoDraft=null;applyClubLogo();closeModal();toast('Club logo removed \u2014 back to the standard header')}
 const ORG_TABLES=['players','lessons','lesson_packages','evaluations','coaching_notes'];
 /* P0: tables with an organization_id column. Direct updates get a
    belt-and-braces .eq('organization_id', RC.org) in addition to RLS.
@@ -812,6 +831,9 @@ async function rcVerifyAndLoad(mrow){
   RC.org=mrow.organization_id;
   RC.role=String(mrow.role||'coach').toLowerCase();
   RC.isAdmin=rcIsAdmin();
+  /* v67: fetch the org name even for single-membership users, so the header can show the club name. Previously RC.orgNames was only set on the multi-club picker path, so a single-club user only saw the org UUID on the Connection check screen. */
+  try{const orgRow=await sb.from('organizations').select('id,name').eq('id',RC.org).maybeSingle();if(orgRow&&orgRow.data&&orgRow.data.name){RC.orgNames=Object.assign({},RC.orgNames||{}, {[RC.org]:orgRow.data.name});}}catch(e){}
+  renderHeaderClub();
   const quarantined=quarantineLegacyQueue();
   let detail='<p><b class="ok">Membership confirmed:</b> organization '+RC.org+((RC.orgNames&&RC.orgNames[RC.org])?' ('+esc(RC.orgNames[RC.org])+')':'')+' · role '+esc(mrow.role)+'</p>';
   const D={};
@@ -835,7 +857,7 @@ async function rcVerifyAndLoad(mrow){
   document.getElementById('continueBtn').disabled=!RC.ready; /* P0: re-enable after org-picker path, which disabled it while choosing */
   document.getElementById('verifyDetail').innerHTML=detail;
 }
-function rcContinue(){if(!window.RC||!RC.ready){return}document.getElementById('authGate').classList.add('hidden');document.body.classList.remove('locked');document.getElementById('signOutBar').style.display='block';if(typeof processQueue==='function')processQueue()}
+function rcContinue(){if(!window.RC||!RC.ready){return}renderHeaderClub();document.getElementById('authGate').classList.add('hidden');document.body.classList.remove('locked');document.getElementById('signOutBar').style.display='block';if(typeof processQueue==='function')processQueue()}
 async function rcSignOut(){const pending=loadQueue().length;const doSignOut=async()=>{let res;try{res=await sb.auth.signOut()}catch(e){res={error:e}}if(res&&res.error){toast('Sign-out failed: '+((res.error&&res.error.message)||res.error)+' — you are still signed in and your offline changes were kept.');return}try{localStorage.removeItem(QUEUE_KEY_LEGACY)}catch(e){}clearCurrentQueue();location.reload()};if(pending){openConfirm('Sign out with unsynced changes?','You have '+pending+' change'+(pending===1?'':'s')+' waiting to sync. Signing out clears this device\u2019s offline queue for your club, and those changes will NOT sync later.','Discard & sign out',doSignOut);return}await doSignOut()}
 sb.auth.onAuthStateChange((ev)=>{if(ev==='SIGNED_OUT'){document.body.classList.add('locked');document.getElementById('authGate').classList.remove('hidden');document.getElementById('signOutBar').style.display='none'}});
 (async()=>{const {data:{session}}=await sb.auth.getSession();if(session)rcBoot(session)})();

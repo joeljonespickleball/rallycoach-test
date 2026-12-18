@@ -145,6 +145,8 @@
 -- ***     drop constraint if exists evaluations_score_1_to_10_check;
 -- ***   update public.evaluations set score = score / 2
 -- ***   where score in (2, 4, 6, 8, 10);
+-- ***   alter table public.evaluations
+-- ***     add constraint evaluations_score_check check (score >= 1 and score <= 5);
 -- ***   delete from public.schema_migrations
 -- ***   where id = 'p1-evaluation-scores-1-5-to-1-10';
 -- ***   commit;
@@ -231,6 +233,7 @@ declare
   v_score_check bigint;
   v_marker_exists boolean;
   v_own_check_def text;
+  v_old_check_def text;
   v_total_after bigint;
   v_bad_after bigint;
 begin
@@ -289,7 +292,7 @@ begin
   select count(*) into v_score_check
     from pg_constraint
     where conrelid = 'public.evaluations'::regclass
-      and conname <> 'evaluations_score_1_to_10_check'
+      and conname not in ('evaluations_score_1_to_10_check', 'evaluations_score_check')
       and pg_get_constraintdef(oid) ilike '%score%';
   if v_score_check > 0 then
     raise exception 'REFUSING TO RUN: evaluations has a constraint mentioning score other than evaluations_score_1_to_10_check. Doubling could violate it.';
@@ -302,6 +305,21 @@ begin
      and not (v_own_check_def ilike '%score >= 1%'
               and v_own_check_def ilike '%score <= 10%') then
     raise exception 'REFUSING TO RUN: evaluations_score_1_to_10_check already exists with an unexpected definition: %. STOP and have Cosmo review it.', v_own_check_def;
+  end if;
+
+  -- Live pre-check Dec 18, 2026 found pre-existing evaluations_score_check
+  -- CHECK (score 1-5). Verify its definition, then drop it in-txn before
+  -- doubling (replaced by the 1-10 CHECK below; rollback restores it).
+  select pg_get_constraintdef(oid) into v_old_check_def
+    from pg_constraint
+    where conrelid = 'public.evaluations'::regclass
+      and conname = 'evaluations_score_check';
+  if v_old_check_def is not null then
+    if not (v_old_check_def ilike '%score >= 1%'
+            and v_old_check_def ilike '%score <= 5%') then
+      raise exception 'REFUSING TO RUN: evaluations_score_check has unexpected definition: %.', v_old_check_def;
+    end if;
+    execute 'alter table public.evaluations drop constraint evaluations_score_check';
   end if;
 
   -- Migrate: 1->2, 2->4, 3->6, 4->8, 5->10. (The guards above guarantee

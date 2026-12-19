@@ -89,6 +89,23 @@ body.wb-fs-open{overflow:hidden}
 .ratebtns{display:flex;flex-wrap:wrap;gap:8px;margin:6px 0 10px}
 .ratebtn{flex:1 1 17%;min-height:52px;border-radius:12px;border:1px solid var(--line);background:#fff;font-size:18px;font-weight:900;color:var(--ink)}
 .ratebtn.sel{background:var(--green);color:#fff;border-color:var(--green)}
+
+/* v71 Tools: whiteboard + randomizers */
+.tools-seg{display:flex;gap:6px;margin:0 0 14px}
+.tools-seg button{flex:1;padding:12px 6px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:inherit;font-weight:800;font-size:15px;cursor:pointer}
+.tools-seg button.active{background:var(--brand,#0a7d8a);color:#fff;border-color:transparent}
+.rand-modes{display:flex;gap:6px;margin-bottom:10px}
+.rand-modes button{flex:1;padding:11px 4px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:inherit;font-weight:800;font-size:14px;cursor:pointer}
+.rand-modes button.active{background:var(--brand,#0a7d8a);color:#fff;border-color:transparent}
+.rand-stage{min-height:300px;border-radius:20px;border:1px solid var(--line);background:var(--card);display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:16px;cursor:pointer;user-select:none;-webkit-user-select:none;touch-action:manipulation}
+.rand-stage:fullscreen{border-radius:0;min-height:100%}
+.rand-big{font-size:clamp(64px,18vw,140px);font-weight:900;line-height:1.05;letter-spacing:2px;word-break:break-all}
+.rand-sub{font-size:18px;font-weight:750;opacity:.85;margin-top:8px}
+.rand-row{display:flex;align-items:center;justify-content:center;gap:10px;margin-top:12px}
+.rand-step{width:48px;height:48px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:inherit;font-size:24px;font-weight:800;cursor:pointer}
+.rand-go{flex:1;height:56px;border-radius:14px;border:0;background:var(--green,#65a30d);color:#fff;font-size:19px;font-weight:900;cursor:pointer}
+.rand-auto{width:100%;height:48px;margin-top:10px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:inherit;font-weight:800;font-size:15px;cursor:pointer}
+.rand-lbl{font-size:14px;font-weight:750;opacity:.75}
 </style><!-- v52 design refresh: CSS-only. No markup, logic, Supabase calls or copy changed. -->
 <style>
 :root{
@@ -246,11 +263,12 @@ button.pill{cursor:pointer;font:inherit}
 <section id="reports" class="view"><div class="sectionhead"><h2>Business summary</h2></div><div class="card"><div class="field"><label>Period</label><select id="reportRange" onchange="toggleReportCustom()"><option value="month">This month</option><option value="30">Last 30 days</option><option value="all">All time</option><option value="custom">Custom range</option></select><div id="reportCustomWrap" style="display:none;margin-top:10px"><div class="two"><div class="field"><label>From</label><input id="reportFrom" type="date" onchange="renderBusinessReport()"></div><div class="field"><label>To</label><input id="reportTo" type="date" onchange="renderBusinessReport()"></div></div></div></div><div id="businessReport"></div></div><div class="sectionhead"><h2>Progress reports</h2></div><div class="card"><div class="field"><label>Choose player</label><select id="reportClient" onchange="renderReport()"></select></div><div id="reportBody"></div></div><div class="sectionhead"><h2>Lessons spreadsheet</h2></div><div class="card"><p class="subtle" style="margin-top:0">Export every recorded lesson as a spreadsheet file (CSV — opens in Excel, Google Sheets, or Numbers). One row per player per lesson. Tick only the fields you want included.</p><div class="field"><label>Period</label><select id="csvRange" onchange="toggleCsvCustom()"><option value="month">This month</option><option value="30">Last 30 days</option><option value="all" selected>All time</option><option value="custom">Custom range</option></select><div id="csvCustomWrap" style="display:none;margin-top:10px"><div class="two"><div class="field"><label>From</label><input id="csvFrom" type="date"></div><div class="field"><label>To</label><input id="csvTo" type="date"></div></div></div></div><div id="csvFields" style="display:grid;grid-template-columns:1fr 1fr;gap:6px 14px;margin:10px 0"></div><button class="btn" style="width:100%" onclick="exportLessonsCsv()">Export lessons spreadsheet</button></div>
 <div class="sectionhead"><h2>Backup</h2></div><div class="card"><p class="subtle" style="margin-top:0">Download a full copy of your RallyCoach data (players, lessons, packages, payments, evaluations, notes) as a file you can keep somewhere safe. Do this regularly — it is your backup.</p><button class="btn" style="width:100%" onclick="exportBackup()">Export all data</button></div></section>
 <section id="profile" class="view"><button class="back" onclick="showView('clients')">← All players</button><div id="profileBody"></div></section>
-<section id="whiteboard" class="view"><div class="sectionhead"><h2>Whiteboard</h2><span class="subtle">Draw plays &middot; X, O &amp; ball</span></div><div id="wbSessionBar"></div><div id="wbWrap"><div class="wb-toolbar" role="toolbar" aria-label="Whiteboard tools"><button type="button" class="wb-tool active" data-wbtool="draw" onclick="wbSetTool('draw')">&#9998; Draw</button><button type="button" class="wb-tool" data-wbtool="x" onclick="wbSetTool('x')"><span class="sw" style="background:#0a2b36"></span>X</button><button type="button" class="wb-tool" data-wbtool="o" onclick="wbSetTool('o')"><span class="sw" style="background:#65a30d"></span>O</button><button type="button" class="wb-tool" data-wbtool="ball" onclick="wbSetTool('ball')"><span class="sw" style="background:#facc15"></span>Ball</button><button type="button" class="wb-tool" data-wbtool="arrow" onclick="wbSetTool('arrow')">&rarr; Arrow</button><button type="button" class="wb-tool" data-wbtool="eraser" onclick="wbSetTool('eraser')">Eraser</button><button type="button" class="wb-tool" onclick="wbUndo()">&#8617; Undo</button><button type="button" class="wb-tool danger" id="wbClearBtn" onclick="wbClear()">Clear</button><button type="button" class="wb-tool" id="wbFsBtn" onclick="wbToggleFullscreen()">&#9974; Full screen</button><button type="button" class="wb-tool" onclick="openWbSave()">Save to student</button></div><div class="wb-patterns"><span class="subtle">Patterns:</span><button type="button" class="tagchip" onclick="wbLoadPattern('2-on-1 cross-court dinks')">2-on-1 cross-court dinks</button><button type="button" class="tagchip" onclick="wbLoadPattern('Shake-and-bake')">Shake-and-bake</button></div><div id="wbStage"><canvas id="wbCanvas" aria-label="Pickleball court whiteboard"></canvas></div><div class="wb-legend"><span><b style="color:#0a2b36">X</b> Your team</span><span><b style="color:#65a30d">O</b> Opponents</span><span><b style="color:#facc15">&#9679;</b> Ball</span><span><b style="color:#e8590c">&mdash;</b> Movement / shot</span></div><p class="hint">Tap X, O or Ball to place one, then press and drag it to move it. Draw or drag an arrow to show movement. Eraser: tap a mark or drag over a line to remove it. Your board is saved on this device automatically and comes back when you reopen the Board tab &mdash; even offline. Tap <b>Save to student</b> to attach the board to a player's lesson history — tap a saved diagram in their profile to load it back here.</p></div></section>
+<section id="whiteboard" class="view"><div class="sectionhead"><h2>Tools</h2><span class="subtle">Whiteboard &middot; Randomizers</span></div><div class="tools-seg" role="tablist" aria-label="Tools"><button type="button" id="toolsSegBoard" class="active" onclick="toolsShow('board')">Whiteboard</button><button type="button" id="toolsSegRandom" onclick="toolsShow('random')">Random</button></div><div id="randomWrap" style="display:none"><div class="rand-modes"><button type="button" id="randModeNum" onclick="randSetMode('num')">Number</button><button type="button" id="randModeCol" onclick="randSetMode('col')">Green / Red</button><button type="button" id="randModeDir" onclick="randSetMode('dir')">N E S W</button></div><div class="rand-stage" id="randStage" onclick="randRoll()" role="button" aria-label="Random result, tap for another"><div class="rand-big" id="randBig">Tap</div><div class="rand-sub" id="randSub">tap here or Random</div></div><div class="rand-row" id="randDigitRow"><span class="rand-lbl">Digits</span><button type="button" class="rand-step" onclick="randDigits(-1)" aria-label="Fewer digits">&minus;</button><b id="randDigitsVal" style="font-size:22px;min-width:28px;text-align:center">3</b><button type="button" class="rand-step" onclick="randDigits(1)" aria-label="More digits">+</button></div><div class="rand-row"><button type="button" class="rand-go" onclick="randRoll()">Random</button><button type="button" class="rand-step" style="width:56px;height:56px;font-size:20px" onclick="randFullscreen()" aria-label="Full screen">&#9974;</button></div><div class="rand-row"><span class="rand-lbl">Auto every</span><button type="button" class="rand-step" onclick="randSecs(-1)" aria-label="Faster">&minus;</button><b id="randSecsVal" style="font-size:20px;min-width:44px;text-align:center">2s</b><button type="button" class="rand-step" onclick="randSecs(1)" aria-label="Slower">+</button></div><button type="button" class="rand-auto" id="randAutoBtn" onclick="randToggleAuto()">Start auto-repeat</button><p class="hint">Tap the big panel for a new result. Auto-repeat keeps rolling hands-free until you stop it or leave Tools.</p></div><div id="boardWrap"><div id="wbSessionBar"></div><div id="wbWrap"><div class="wb-toolbar" role="toolbar" aria-label="Whiteboard tools"><button type="button" class="wb-tool active" data-wbtool="draw" onclick="wbSetTool('draw')">&#9998; Draw</button><button type="button" class="wb-tool" data-wbtool="x" onclick="wbSetTool('x')"><span class="sw" style="background:#0a2b36"></span>X</button><button type="button" class="wb-tool" data-wbtool="o" onclick="wbSetTool('o')"><span class="sw" style="background:#65a30d"></span>O</button><button type="button" class="wb-tool" data-wbtool="ball" onclick="wbSetTool('ball')"><span class="sw" style="background:#facc15"></span>Ball</button><button type="button" class="wb-tool" data-wbtool="arrow" onclick="wbSetTool('arrow')">&rarr; Arrow</button><button type="button" class="wb-tool" data-wbtool="eraser" onclick="wbSetTool('eraser')">Eraser</button><button type="button" class="wb-tool" onclick="wbUndo()">&#8617; Undo</button><button type="button" class="wb-tool danger" id="wbClearBtn" onclick="wbClear()">Clear</button><button type="button" class="wb-tool" id="wbFsBtn" onclick="wbToggleFullscreen()">&#9974; Full screen</button><button type="button" class="wb-tool" onclick="openWbSave()">Save to student</button></div><div class="wb-patterns"><span class="subtle">Patterns:</span><button type="button" class="tagchip" onclick="wbLoadPattern('2-on-1 cross-court dinks')">2-on-1 cross-court dinks</button><button type="button" class="tagchip" onclick="wbLoadPattern('Shake-and-bake')">Shake-and-bake</button></div><div id="wbStage"><canvas id="wbCanvas" aria-label="Pickleball court whiteboard"></canvas></div><div class="wb-legend"><span><b style="color:#0a2b36">X</b> Your team</span><span><b style="color:#65a30d">O</b> Opponents</span><span><b style="color:#facc15">&#9679;</b> Ball</span><span><b style="color:#e8590c">&mdash;</b> Movement / shot</span></div><p class="hint">Tap X, O or Ball to place one, then press and drag it to move it. Draw or drag an arrow to show movement. Eraser: tap a mark or drag over a line to remove it. Your board is saved on this device automatically and comes back when you reopen the Tools tab &mdash; even offline. Tap <b>Save to student</b> to attach the board to a player's lesson history — tap a saved diagram in their profile to load it back here.</p></div></div></section>
 </main></div>
-<nav class="nav"><div class="navinner"><button class="active" data-view="dashboard" onclick="showView('dashboard')"><b><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/></svg></b>Home</button><button data-view="clients" onclick="showView('clients')"><b><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.2 3.4-5 6.5-5s5.7 1.8 6.5 5"/><path d="M16 5.2a3.5 3.5 0 0 1 0 5.6M17.8 15.4c2 .6 3.2 2 3.7 4.1"/></svg></b>Players</button><button onclick="openLesson()"><b><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/></svg></b>Lesson</button><button data-view="groups" onclick="showView('groups')"><b><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="7.5" cy="9" r="2.8"/><circle cx="16.5" cy="9" r="2.8"/><path d="M1.8 19.5c.6-2.8 2.9-4.4 5.7-4.4s5.1 1.6 5.7 4.4M13.9 15.6c.9-.4 1.7-.5 2.6-.5 2.8 0 5.1 1.6 5.7 4.4"/></svg></b>Groups</button><button data-view="evaluations" onclick="showView('evaluations')"><b><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="3.5" width="14" height="17" rx="2"/><path d="M9 3.5a3 3 0 0 1 6 0M9 12l2 2 4-4"/></svg></b>Evaluate</button><button data-view="reports" onclick="showView('reports')"><b><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 20V4"/><path d="M4 20h16"/><path d="M8.5 16v-5M12.5 16V8M16.5 16v-8"/></svg></b>Reports</button><button data-view="whiteboard" onclick="showView('whiteboard')"><b><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/></svg></b>Board</button></div></nav>
+<nav class="nav"><div class="navinner"><button class="active" data-view="dashboard" onclick="showView('dashboard')"><b><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/></svg></b>Home</button><button data-view="clients" onclick="showView('clients')"><b><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.2 3.4-5 6.5-5s5.7 1.8 6.5 5"/><path d="M16 5.2a3.5 3.5 0 0 1 0 5.6M17.8 15.4c2 .6 3.2 2 3.7 4.1"/></svg></b>Players</button><button onclick="openLesson()"><b><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/></svg></b>Lesson</button><button data-view="groups" onclick="showView('groups')"><b><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="7.5" cy="9" r="2.8"/><circle cx="16.5" cy="9" r="2.8"/><path d="M1.8 19.5c.6-2.8 2.9-4.4 5.7-4.4s5.1 1.6 5.7 4.4M13.9 15.6c.9-.4 1.7-.5 2.6-.5 2.8 0 5.1 1.6 5.7 4.4"/></svg></b>Groups</button><button data-view="evaluations" onclick="showView('evaluations')"><b><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="3.5" width="14" height="17" rx="2"/><path d="M9 3.5a3 3 0 0 1 6 0M9 12l2 2 4-4"/></svg></b>Evaluate</button><button data-view="reports" onclick="showView('reports')"><b><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 20V4"/><path d="M4 20h16"/><path d="M8.5 16v-5M12.5 16V8M16.5 16v-8"/></svg></b>Reports</button><button data-view="whiteboard" onclick="showView('whiteboard')"><b><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/></svg></b>Tools</button></div></nav>
 <div class="modal" id="modal" onclick="if(event.target===this)closeModal()"><div class="sheet"><div class="sheethead"><h2 id="modalTitle">Add player</h2><button class="close" onclick="closeModal()">×</button></div><div id="modalBody"></div></div></div><div class="toast" id="toast"></div>
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<!-- supabase-js 2.120.1, vendored locally (was unpinned CDN @2) so the app cold-starts offline. sha256 d009205e0636290a7e9a40f40b9f68f915a445da46c51e58ea3fce6cd5527c7c -->
+<script src="./supabase-js.min.js"></script>
 <script>
 const SKILL_ALIAS={'Return of serve':'Return','Kitchen line play':'Non-Volley Zone'};
 const LESSON_KINDS=['Private','Semi-Private','3 & Me','4 & a Referee','Group/Clinic'];
@@ -272,7 +290,7 @@ function needCheckin(c){if(!c.last)return true;let d=new Date();d.setDate(d.getD
 function avg(c){let v=skills.concat(['Forehand','Backhand'].flatMap(sd=>SIDE_SKILLS.map(k=>sd+' '+k))).map(k=>(c.ratings||{})[k]).filter(x=>x>0);return v.length?v.reduce((a,b)=>a+b,0)/v.length:0}function esc(s){return String(s||'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
 function linkifyNotes(s){return esc(s).replace(/https?:\/\/[^\s<>"']+/g,function(u){let trail='';while(u.length&&'.,:!)'.includes(u.slice(-1))){trail=u.slice(-1)+trail;u=u.slice(0,-1)}return '<a href="'+u+'" target="_blank" rel="noopener">'+u+'</a>'+trail})}
 var playerQuickFilter=null;function goPlayers(f){playerQuickFilter=f;window._keepQF=true;showView('clients');window._keepQF=false;renderClients()}function clearQuickFilter(){playerQuickFilter=null;renderClients()}
-function showView(v){renderSessionBars();if(v==='clients'&&!window._keepQF)playerQuickFilter=null;document.querySelectorAll('.view').forEach(x=>x.classList.remove('active'));document.getElementById(v).classList.add('active');document.querySelectorAll('.nav button[data-view]').forEach(x=>x.classList.toggle('active',x.dataset.view===v));if(v==='evaluations')fillSelect('evalClient');if(v==='whiteboard'){wbInit();wbResize();}if(v==='groups')renderGroups();if(v==='reports'){fillSelect('reportClient');toggleReportCustom();renderReport();fillCsvFields()}}
+function showView(v){if(v!=='whiteboard'&&typeof randStopAuto==='function')randStopAuto();renderSessionBars();if(v==='clients'&&!window._keepQF)playerQuickFilter=null;document.querySelectorAll('.view').forEach(x=>x.classList.remove('active'));document.getElementById(v).classList.add('active');document.querySelectorAll('.nav button[data-view]').forEach(x=>x.classList.toggle('active',x.dataset.view===v));if(v==='evaluations')fillSelect('evalClient');if(v==='whiteboard'){wbInit();wbResize();}if(v==='groups')renderGroups();if(v==='reports'){fillSelect('reportClient');toggleReportCustom();renderReport();fillCsvFields()}}
 function fillSelect(id){let el=document.getElementById(id),old=el.value;el.innerHTML=clients.map(c=>`<option value="${c.id}">${esc(c.name)}</option>`).join('')+(id==='evalClient'?'<option value="__add__">＋ Add a player…</option>':'');if(clients.some(c=>c.id===old))el.value=old;else el.value=clients[0]?clients[0].id:''}
 function openEvalFor(id){showView('evaluations');let s=document.getElementById('evalClient');if(s)s.value=id;renderEvaluation()}
 function hasRatings(c){return skills.concat(['Forehand','Backhand'].flatMap(sd=>SIDE_SKILLS.map(k=>sd+' '+k))).some(k=>((c.ratings||{})[k]||0)>0)}
@@ -322,15 +340,51 @@ let syncingQueue=false;
 function queueOwner(){return (window.RC&&RC.user&&RC.user.id&&RC.org)?{userId:RC.user.id,orgId:RC.org}:null}
 function queueKey(){const o=queueOwner();return o?QUEUE_KEY_PREFIX+o.userId+':'+o.orgId:null}
 function queueKeyFor(userId,orgId){return QUEUE_KEY_PREFIX+userId+':'+orgId}
-function loadQueue(){const k=queueKey();if(!k)return[];try{return JSON.parse(localStorage.getItem(k)||'[]')}catch(e){return[]}}
-function saveQueue(q){const k=queueKey();if(!k)return;try{localStorage.setItem(k,JSON.stringify(q))}catch(e){}renderQueueBar()}
+let queueCorruptKey=null;let queueCorruptHandling=false;
+function loadQueue(){const k=queueKey();if(!k)return[];let raw=null;try{raw=localStorage.getItem(k)}catch(e){return[]}if(raw==null||raw==='')return[];let parsed=null;try{parsed=JSON.parse(raw)}catch(e){parsed=null}if(!Array.isArray(parsed)||parsed.some(j=>!j||typeof j!=='object'||Array.isArray(j))){
+  /* S4: corrupt queue data is quarantined verbatim, never silently
+     dropped or overwritten by the next enqueue. Source is cleared
+     only after the quarantine copy is written and verified; if that
+     write fails the corrupt data stays put and saveQueue() refuses
+     to overwrite it. */
+  if(queueCorruptHandling)return[];
+  queueCorruptHandling=true;
+  try{const entry={type:'corrupt_queue',label:'Unreadable offline queue data',_queuedAt:new Date().toISOString(),_raw:raw};
+  if(quarantineJobs([entry],'corrupt_queue',{quiet:true})){try{localStorage.removeItem(k)}catch(e){}if(queueCorruptKey===k)queueCorruptKey=null;toast('Unreadable offline changes were set aside, not deleted — review them from the queue bar.');return[]}
+  queueCorruptKey=k;return[]}finally{queueCorruptHandling=false}}
+ return parsed}
+function saveQueue(q){const k=queueKey();if(!k)return false;if(queueCorruptKey===k)return false;try{const s=JSON.stringify(q);localStorage.setItem(k,s);if(localStorage.getItem(k)!==s)return false}catch(e){return false}renderQueueBar();return true}
 function clearCurrentQueue(){const k=queueKey();if(k){try{localStorage.removeItem(k)}catch(e){}}renderQueueBar()}
-function quarantineJobs(jobs,reason){if(!jobs||!jobs.length)return 0;const o=queueOwner();const qk=QUEUE_KEY_PREFIX+'quarantined:'+(o?o.userId:'unknown')+':'+(o?o.orgId:'unknown')+':'+Date.now();try{localStorage.setItem(qk,JSON.stringify(jobs))}catch(e){return 0}window._p1QuarantinedQueue=window._p1QuarantinedQueue||{count:0,keys:[]};window._p1QuarantinedQueue.count+=jobs.length;window._p1QuarantinedQueue.keys.push(qk);toast(jobs.length+' offline change'+(jobs.length===1?'':'s')+' set aside — not synced to any club. Review them from the queue bar before discarding.');renderQueueBar();return jobs.length}
-function quarantineLegacyQueue(){let legacy=[];try{legacy=JSON.parse(localStorage.getItem(QUEUE_KEY_LEGACY)||'[]')}catch(e){legacy=[]}if(!legacy.length)return 0;try{localStorage.removeItem(QUEUE_KEY_LEGACY)}catch(e){}return quarantineJobs(legacy,'legacy')}
-function listQuarantinedKeys(){const o=queueOwner();const sess=(window._p1QuarantinedQueue&&window._p1QuarantinedQueue.keys)||[];if(!o)return sess.slice();const out=[];try{for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);if(!k||!k.startsWith(QUEUE_KEY_PREFIX+'quarantined:'))continue;const parts=k.split(':');if(parts[2]&&parts[2]!==o.userId)continue;out.push(k)}}catch(e){}sess.forEach(k=>{if(!out.includes(k))out.push(k)});return out}
-function quarantinedJobCount(){let n=0;listQuarantinedKeys().forEach(k=>{try{n+=(JSON.parse(localStorage.getItem(k)||'[]')).length}catch(e){}});return n}
-function quarantinedJobList(){const out=[];listQuarantinedKeys().forEach(k=>{let jobs=[];try{jobs=JSON.parse(localStorage.getItem(k)||'[]')}catch(e){jobs=[]}jobs.forEach(j=>out.push({key:k,type:j.type||'change',table:(j.payload&&(j.payload.table||j.payload.name))||'',at:j._queuedAt||'',label:j.label||''}))});return out}
-function showQuarantinedQueue(){if(!queueOwner()){toast('Sign in first to review set-aside changes');return}const items=quarantinedJobList();openModal('Set-aside offline changes',items.length?`<p style="margin-top:0">These changes were set aside and <b>never synced</b> — either from before this update, or because they belonged to a different club. Nothing here will sync on its own. Discarding deletes them for good.</p>`+items.map(j=>`<div class="client"><div class="grow"><strong>${esc(j.type)}${j.table?' · '+esc(j.table):''}</strong><small>${esc(j.at||'no date')}${j.label?' · '+esc(j.label):''}</small></div></div>`).join('')+`<div class="actions"><button class="btn" style="background:var(--red)" onclick="discardQuarantinedQueue()">Discard all set-aside changes</button><button class="btn secondary" onclick="closeModal()">Keep them</button></div>`:`<p style="margin-top:0">No set-aside changes.</p><div class="actions"><button class="btn secondary" onclick="closeModal()">Close</button></div>`)}
+function quarantineJobs(jobs,reason,opts){opts=opts||{};if(!jobs||!jobs.length)return 0;const o=queueOwner();
+  /* S8: legacy/unattributed jobs carry no user/org in the key, so they
+     are never presented as belonging to whoever signed in first. */
+  const userPart=opts.legacy?'legacy':(o?o.userId:'unknown');
+  const orgPart=opts.legacy?'legacy':(o?o.orgId:'unknown');
+  const qk=QUEUE_KEY_PREFIX+'quarantined:'+userPart+':'+orgPart+':'+Date.now()+'-'+rcUuid();
+  try{const s=JSON.stringify(jobs);localStorage.setItem(qk,s);const back=JSON.parse(localStorage.getItem(qk)||'null');if(!Array.isArray(back)||back.length!==jobs.length)throw new Error('quarantine verify failed')}catch(e){try{localStorage.removeItem(qk)}catch(e2){}toast('Could not set aside offline changes on this device (storage may be full) — they were kept where they were, not deleted.',8000);return 0}
+  window._p1QuarantinedQueue=window._p1QuarantinedQueue||{count:0,keys:[]};window._p1QuarantinedQueue.count+=jobs.length;window._p1QuarantinedQueue.keys.push(qk);
+  if(!opts.quiet)toast(jobs.length+' offline change'+(jobs.length===1?'':'s')+' set aside — not synced to any club. Review them from the queue bar before discarding.');
+  renderQueueBar();return jobs.length}
+function quarantineLegacyQueue(){let raw=null;try{raw=localStorage.getItem(QUEUE_KEY_LEGACY)}catch(e){return 0}if(raw==null||raw==='')return 0;let legacy=null;try{legacy=JSON.parse(raw)}catch(e){legacy=null}
+  if(!Array.isArray(legacy)){const n=quarantineJobs([{type:'corrupt_queue',label:'Unreadable offline queue data',_queuedAt:new Date().toISOString(),_raw:raw}],'legacy',{legacy:true,quiet:true});if(!n)return 0;try{localStorage.removeItem(QUEUE_KEY_LEGACY)}catch(e){}return n}
+  if(!legacy.length){try{localStorage.removeItem(QUEUE_KEY_LEGACY)}catch(e){}return 0}
+  /* S3: quarantine write+verify first; legacy key removed only after. */
+  const n=quarantineJobs(legacy,'legacy',{legacy:true});if(!n)return 0;
+  try{localStorage.removeItem(QUEUE_KEY_LEGACY)}catch(e){}
+  return n}
+function quarantineKeyVisible(k){const o=queueOwner();if(!o||!k||!k.startsWith(QUEUE_KEY_PREFIX+'quarantined:'))return false;const parts=k.split(':');const user=parts[2],org=parts[3];
+  if(user==='legacy'&&org==='legacy')return true;
+  if(user==='unknown'&&org==='unknown')return true;
+  return user===o.userId&&org===o.orgId}
+function quarantineKeyUnattributed(k){const parts=String(k).split(':');return (parts[2]==='legacy'&&parts[3]==='legacy')||(parts[2]==='unknown'&&parts[3]==='unknown')}
+function listQuarantinedKeys(){const o=queueOwner();if(!o)return[];const out=[];try{for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);if(k&&quarantineKeyVisible(k)&&!out.includes(k))out.push(k)}}catch(e){}
+  const sess=(window._p1QuarantinedQueue&&window._p1QuarantinedQueue.keys)||[];sess.forEach(k=>{if(quarantineKeyVisible(k)&&!out.includes(k))out.push(k)});return out}
+function quarantinedJobCount(){let n=0;listQuarantinedKeys().forEach(k=>{try{const v=JSON.parse(localStorage.getItem(k)||'[]');if(Array.isArray(v))n+=v.length}catch(e){}});return n}
+function quarantinedJobList(){const out=[];listQuarantinedKeys().forEach(k=>{let jobs=[];try{jobs=JSON.parse(localStorage.getItem(k)||'[]')}catch(e){jobs=[]}if(!Array.isArray(jobs))jobs=[];const unattributed=quarantineKeyUnattributed(k);
+  /* S8: unattributed (legacy) jobs are count-only — no type/table/
+     label/date that could identify another coach's players. */
+  jobs.forEach(j=>out.push(unattributed?{key:k,unattributed:true,type:'',table:'',at:'',label:''}:{key:k,unattributed:false,type:j.type||'change',table:(j.payload&&(j.payload.table||j.payload.name))||'',at:j._queuedAt||'',label:j.label||''}))});return out}
+function showQuarantinedQueue(){if(!queueOwner()){toast('Sign in first to review set-aside changes');return}const items=quarantinedJobList();const unattributed=items.filter(j=>j.unattributed);const own=items.filter(j=>!j.unattributed);openModal('Set-aside offline changes',items.length?`<p style="margin-top:0">These changes were set aside and <b>never synced</b> — either from before this update, or because they belonged to a different club. Nothing here will sync on its own. Discarding deletes them for good.</p>`+(unattributed.length?`<div class="client"><div class="grow"><strong>${unattributed.length} unattributed change${unattributed.length===1?'':'s'} from before this update</strong><small>Details hidden — they may belong to another coach.</small></div></div>`:'')+own.map(j=>`<div class="client"><div class="grow"><strong>${esc(j.type)}${j.table?' · '+esc(j.table):''}</strong><small>${esc(j.at||'no date')}${j.label?' · '+esc(j.label):''}</small></div></div>`).join('')+`<div class="actions"><button class="btn" style="background:var(--red)" onclick="discardQuarantinedQueue()">Discard all set-aside changes</button><button class="btn secondary" onclick="closeModal()">Keep them</button></div>`:`<p style="margin-top:0">No set-aside changes.</p><div class="actions"><button class="btn secondary" onclick="closeModal()">Close</button></div>`)}
 function discardQuarantinedQueue(){if(!queueOwner()){toast('Sign in first');return}const keys=listQuarantinedKeys();keys.forEach(k=>{try{localStorage.removeItem(k)}catch(e){}});window._p1QuarantinedQueue={count:0,keys:[]};closeModal();renderQueueBar();toast(keys.length?'Set-aside changes discarded':'Nothing to discard')}
 async function verifyQueueSession(){if(!window.RC||!RC.ready||!RC.user||!RC.user.id||!RC.org)return 'denied';try{const r=await sb.from('coach_memberships').select('organization_id').eq('organization_id',RC.org).eq('user_id',RC.user.id).maybeSingle();if(r.error){if(isNetworkError(r.error))return 'network';return 'denied'}if(!r.data)return 'denied';return 'ok'}catch(e){if(isNetworkError(e))return 'network';return 'denied'}}
 function lastSyncError(){try{return localStorage.getItem('rallycoach_last_sync_error')||''}catch(e){return''}}
@@ -362,6 +416,10 @@ function downscaleClubLogo(dataUrl,cb){const img=new Image();img.onload=()=>{try
 function saveClubLogo(){const data=window._clubLogoDraft;if(!data){toast('Choose a logo image first');return}try{const k=clubLogoKey();if(!k){toast('Sign in to a club first');return}localStorage.setItem(k,data);}catch(e){toast('Logo is too large to save on this device \u2014 try a smaller image');return}window._clubLogoDraft=null;applyClubLogo();closeModal();toast('Club logo set for '+rcOrgName())}
 function removeClubLogo(){try{const k=clubLogoKey();if(k)localStorage.removeItem(k);}catch(e){}window._clubLogoDraft=null;applyClubLogo();closeModal();toast('Club logo removed \u2014 back to the standard header')}
 const ORG_TABLES=['players','lessons','lesson_packages','evaluations','coaching_notes'];
+/* S6: executeJob allowlists — only tables/RPCs the app itself queues. */
+const ALLOWED_JOB_TABLES=ORG_TABLES.concat(['lesson_attendance','package_transactions']);
+const ALLOWED_JOB_RPCS=['record_lesson','apply_lesson_status'];
+function validEvalScore(v){return Number.isInteger(v)&&v>=1&&v<=10}
 /* P0: tables with an organization_id column. Direct updates get a
    belt-and-braces .eq('organization_id', RC.org) in addition to RLS.
    lesson_attendance and package_transactions have NO organization_id
@@ -403,8 +461,11 @@ async function executeJob(job){
      coach's name is blocked even by direct API. */
   try{
     if(!window.RC||!RC.ready||!RC.user||!RC.user.id||!RC.org)return{message:'Not signed in to a club — change was not saved',code:'no_session'};
+    if(!job||typeof job!=='object'||!job.payload||typeof job.payload!=='object')return{message:'Queued change is unreadable — it was not saved',code:'invalid_job'};
     if(job.type==='insert'){
       const t=job.payload.table,row=job.payload.row||{};
+      if(!ALLOWED_JOB_TABLES.includes(t))return{message:'Queued change to an unsupported table was not saved',code:'not_allowed'};
+      if(t==='evaluations'&&row.score!=null&&!validEvalScore(row.score))return{message:'Evaluation score must be a whole number from 1 to 10 — it was not saved',code:'invalid_job'};
       if(row.coach_user_id&&row.coach_user_id!==RC.user.id)return{message:'Change was recorded by a different coach — it was not saved',code:'coach_mismatch'};
       if(!row.coach_user_id&&(t==='lessons'||t==='evaluations'||t==='coaching_notes'))row.coach_user_id=RC.user.id;
       if(t==='lesson_attendance'||t==='package_transactions'){const po=await parentOrgByParentId(t,row);if(po.error){if(isNetworkError(po.error))return po.error;return{message:'Could not confirm which club this belongs to — change did not save',code:'not_found'}}if(!po.orgId||po.orgId!==RC.org)return{message:'Change belongs to a different club — it was not saved',code:'org_mismatch'}}
@@ -412,13 +473,18 @@ async function executeJob(job){
       let r=await sb.from(t).insert(row);if(r.error&&r.error.code==='23505'&&row.id){let q2=sb.from(t).select('id').eq('id',row.id);if(ORG_TABLES.includes(t))q2=q2.eq('organization_id',RC.org);let ex=await q2;if(ex.data&&ex.data.length)return null}return r.error||null}
     if(job.type==='update'){
       const t=job.payload.table;
+      if(!ALLOWED_JOB_TABLES.includes(t))return{message:'Queued change to an unsupported table was not saved',code:'not_allowed'};
+      if(t==='evaluations'&&job.payload.row&&job.payload.row.score!=null&&!validEvalScore(job.payload.row.score))return{message:'Evaluation score must be a whole number from 1 to 10 — it was not saved',code:'invalid_job'};
       if(job.payload.row&&job.payload.row.coach_user_id&&job.payload.row.coach_user_id!==RC.user.id)return{message:'Change tries to re-attribute a record to a different coach — it was not saved',code:'coach_mismatch'};
       if(t==='lesson_attendance'||t==='package_transactions'){const po=await parentOrgByChildId(t,job.payload.id);if(po.error){if(isNetworkError(po.error))return po.error;return{message:'Could not confirm which club this belongs to — change did not save',code:'not_found'}}if(!po.orgId||po.orgId!==RC.org)return{message:'Change belongs to a different club — it was not saved',code:'org_mismatch'}}
       else if(ORG_TABLES.includes(t)){const cur=await sb.from(t).select('organization_id').eq('id',job.payload.id).maybeSingle();if(cur.error){if(isNetworkError(cur.error))return cur.error;return{message:'Could not confirm which club this belongs to — change did not save',code:'not_found'}}if(!cur.data||cur.data.organization_id!==RC.org)return{message:'Change belongs to a different club — it was not saved',code:'org_mismatch'}}
       let q=sb.from(t).update(job.payload.row).eq('id',job.payload.id);if(ORG_TABLES.includes(t))q=q.eq('organization_id',RC.org);let r=await q.select('id');if(r.error)return r.error;if(!r.data||!r.data.length)return{message:'Update did not save — no matching record was changed in the database'};return null}
-    if(job.type==='rpc'){const p=job.payload.params||{};if(p.p_organization_id&&p.p_organization_id!==RC.org)return{message:'Lesson belongs to a different club — it was not saved',code:'org_mismatch'};if(p.p_coach_user_id&&p.p_coach_user_id!==RC.user.id)return{message:'Lesson was recorded by a different coach — it was not saved',code:'org_mismatch'};let r=await sb.rpc(job.payload.name,p);return r.error||null}
+    if(job.type==='rpc'){if(!ALLOWED_JOB_RPCS.includes(job.payload.name))return{message:'Queued change uses an unsupported operation — it was not saved',code:'not_allowed'};const p=job.payload.params||{};if(p.p_organization_id&&p.p_organization_id!==RC.org)return{message:'Lesson belongs to a different club — it was not saved',code:'org_mismatch'};if(p.p_coach_user_id&&p.p_coach_user_id!==RC.user.id)return{message:'Lesson was recorded by a different coach — it was not saved',code:'coach_mismatch'};let r=await sb.rpc(job.payload.name,p);return r.error||null}
     if(job.type==='evaluation'){
       const rows=job.payload.rows||[];
+      if(!Array.isArray(rows)||!rows.length||rows.some(r=>!r||typeof r!=='object'))return{message:'Evaluation is unreadable — it was not saved',code:'invalid_job'};
+      if(rows.some(r=>!validEvalScore(r.score)))return{message:'Evaluation scores must be whole numbers from 1 to 10 — it was not saved',code:'invalid_job'};
+      if(rows.some(r=>r.player_id&&r.player_id!==job.payload.playerId))return{message:'Evaluation belongs to a different player — it was not saved',code:'invalid_job'};
       if(rows.some(r=>r.coach_user_id&&r.coach_user_id!==RC.user.id))return{message:'Evaluation was recorded by a different coach — it was not saved',code:'coach_mismatch'};
       rows.forEach(r=>{if(!r.coach_user_id)r.coach_user_id=RC.user.id;if(!r.organization_id)r.organization_id=RC.org});
       const prow=await sb.from('players').select('organization_id').eq('id',job.payload.playerId).maybeSingle();if(prow.error){if(isNetworkError(prow.error))return prow.error;return{message:'Player not found — evaluation was not saved',code:'not_found'}}if(!prow.data||prow.data.organization_id!==RC.org)return{message:'Evaluation belongs to a different club — it was not saved',code:'org_mismatch'};
@@ -434,7 +500,13 @@ async function executeJob(job){
     return {message:'Unknown queued change: '+job.type};
   }catch(e){return e}
 }
-function enqueueJob(job){if(!queueOwner()){toast('Offline save needs a signed-in club — reconnect and sign in first');return false}job._queuedAt=new Date().toISOString();let q=loadQueue();q.push(job);saveQueue(q);toast('Saved offline — will sync when you reconnect');return true}
+function enqueueJob(job){if(!queueOwner()){toast('Offline save needs a signed-in club — reconnect and sign in first');return false}if(!job._jobId)job._jobId=rcUuid();job._queuedAt=new Date().toISOString();if(typeof job._attempts!=='number')job._attempts=0;let q=loadQueue();q.push(job);
+  /* S4: only claim "saved offline" when the write actually landed. */
+  if(!saveQueue(q)){toast('Could not save offline on this device (storage may be full) — this change was NOT saved. Reconnect and try again.',8000);return false}
+  toast('Saved offline — will sync when you reconnect');return true}
+function removeJobById(jobId){/* B7: re-read storage and remove only this job, so a job enqueued during sync is never clobbered by a stale snapshot. */const q=loadQueue().filter(j=>j._jobId!==jobId);return saveQueue(q)}
+function persistJob(job){const q=loadQueue();const i=q.findIndex(j=>j._jobId===job._jobId);if(i<0)return false;q[i]=job;return saveQueue(q)}
+function isTransientSyncError(err){if(isNetworkError(err))return true;if(err&&err.code==='no_session')return true;const st=err&&(err.status||err.statusCode);return st===408||st===429||(typeof st==='number'&&st>=500)}
 async function runOrQueue(job){
   if(knownOffline()){return enqueueJob(job)?'queued':'error'}
   let err=await executeJob(job);
@@ -443,29 +515,59 @@ async function runOrQueue(job){
   toast('Save failed: '+((err&&err.message)||err),8000);return 'error';
 }
 async function processQueue(){
+  /* B7: claim the sync slot synchronously, before any await, so
+     concurrent callers (15s probe, Sync now, back-online) can never
+     replay the same queue twice. */
   if(syncingQueue||!window.RC||!RC.ready)return;
-  let q=loadQueue();if(!q.length){renderQueueBar();return}
-  const session=await verifyQueueSession();
-  if(session==='network'){if(typeof setOffline==='function')setOffline(true);return}
-  if(session!=='ok'){toast('Sync stopped: your membership for this club could not be confirmed — offline changes were not synced.');renderQueueBar();return}
-  syncingQueue=true;let synced=0,failedErr=null;
-  while(q.length){
-    let err=await executeJob(q[0]);
-    if(err){
-      if(err.code==='org_mismatch'||err.code==='coach_mismatch'){const bad=q.shift();saveQueue(q);quarantineJobs([bad],err.code);continue}
-      if(isNetworkError(err)){if(typeof setOffline==='function')setOffline(true)}
-      failedErr=err;
-      break;
+  syncingQueue=true;
+  let synced=0,failedErr=null,deadLettered=0;
+  try{
+    if(!loadQueue().length){renderQueueBar();return}
+    const session=await verifyQueueSession();
+    if(session==='network'){if(typeof setOffline==='function')setOffline(true);return}
+    if(session!=='ok'){toast('Sync stopped: your membership for this club could not be confirmed — offline changes were not synced.');renderQueueBar();return}
+    while(true){
+      const q=loadQueue();if(!q.length)break;
+      const job=q[0];
+      if(!job._jobId){job._jobId=rcUuid();q[0]=job;if(!saveQueue(q)){failedErr={message:'Could not update the offline queue on this device (storage may be full) — sync stopped, changes kept.'};break}}
+      const err=await executeJob(job);
+      if(!err){
+        if(!removeJobById(job._jobId)){failedErr={message:'A change synced but the offline queue could not be updated on this device — it may sync again.'};break}
+        synced++;continue;
+      }
+      if(err.code==='org_mismatch'||err.code==='coach_mismatch'||err.code==='not_allowed'||err.code==='invalid_job'){
+        /* S3: quarantine write+verify BEFORE removing from the queue;
+           on failure the job stays queued and sync stops visibly. */
+        if(!quarantineJobs([job],err.code)){failedErr={message:'Could not set aside a change that cannot sync here — it was kept in the queue.'};break}
+        if(!removeJobById(job._jobId)){failedErr={message:'A change was set aside but could not be removed from the offline queue on this device.'};break}
+        continue;
+      }
+      if(isTransientSyncError(err)){if(isNetworkError(err)&&typeof setOffline==='function')setOffline(true);failedErr=err;break}
+      /* S5: dead-letter after 3 non-transient failures so one poison
+         job cannot block every later change forever. */
+      job._attempts=(typeof job._attempts==='number'?job._attempts:0)+1;
+      job._lastError=String((err&&err.message)||err);
+      if(job._attempts>=3){
+        const dead=Object.assign({},job,{_deadLetter:true,_deadLetterReason:job._lastError});
+        if(quarantineJobs([dead],'dead_letter',{quiet:true})){
+          if(!removeJobById(job._jobId)){failedErr={message:'A change was set aside but could not be removed from the offline queue on this device.'};break}
+          deadLettered++;continue;
+        }
+        persistJob(job);
+        failedErr={message:'A change could not sync and could not be set aside on this device — it was kept in the queue.'};
+        break;
+      }
+      if(!persistJob(job)){failedErr={message:'Could not update the offline queue on this device (storage may be full) — sync stopped, changes kept.'};break}
+      failedErr=err;break;
     }
-    q.shift();synced++;saveQueue(q);
-  }
-  syncingQueue=false;
-  try{if(failedErr)localStorage.setItem('rallycoach_last_sync_error',String((failedErr&&failedErr.message)||failedErr));else if(!q.length)localStorage.removeItem('rallycoach_last_sync_error')}catch(e){}
+  }finally{syncingQueue=false}
+  try{if(failedErr)localStorage.setItem('rallycoach_last_sync_error',String((failedErr&&failedErr.message)||failedErr));else if(!loadQueue().length)localStorage.removeItem('rallycoach_last_sync_error')}catch(e){}
   renderQueueBar();
   if(synced){
     await RC.loadAll();
     if(selected&&document.getElementById('profile').classList.contains('active'))openProfile(selected);
   }
+  if(deadLettered)toast(deadLettered===1?'A change could not sync after 3 tries and was set aside — review it from the queue bar.':deadLettered+' changes could not sync after 3 tries and were set aside — review them from the queue bar.',8000);
   if(failedErr){toast('Sync failed: '+((failedErr&&failedErr.message)||failedErr),8000)}
   else if(synced){toast(synced===1?'Offline change synced':synced+' offline changes synced')}
 }
@@ -525,7 +627,7 @@ async function sendGreatJob(cid,lid){
 }
 /* --- v55: Last Session Recap + shareable Post-Lesson Summary --- */
 function lessonNextFocus(n){if(!n||!n.notes)return '';var m=String(n.notes).match(/Next focus:\s*([^\n]+)/i);return m?m[1].trim():''}
-function ratingScale(c){var m=0;Object.values(c.ratings||{}).forEach(function(v){if(v>m)m=v});return m>5?10:5}
+function ratingScale(c){return 10}
 function allSkillNames(){return skills.concat(['Forehand','Backhand'].flatMap(function(sd){return SIDE_SKILLS.map(function(k){return sd+' '+k})}))}
 function skillShort(s){return String(s).replace(/^(Forehand|Backhand) /,'')}
 function lowestSkill(c){var best=null;allSkillNames().forEach(function(s){var v=(c.ratings||{})[s]||0;if(v>0&&(!best||v<best.v))best={s:s,v:v}});return best}
@@ -1099,6 +1201,61 @@ function wbInit(){
   window.addEventListener('orientationchange',function(){setTimeout(wbResize,250)});
   if('ResizeObserver' in window){new ResizeObserver(function(){wbResize()}).observe(document.getElementById('wbStage'))}
   wbResize();
+}
+
+/* v71 Tools randomizers: number (adjustable digits), green/red, N/E/S/W arrows. On-device only, no data saved. */
+var randState={mode:'num',digits:3,secs:2};
+try{var _rs=JSON.parse(localStorage.getItem('rc_random_v1')||'null');if(_rs){if(['num','col','dir'].indexOf(_rs.mode)>=0)randState.mode=_rs.mode;if(_rs.digits>=1&&_rs.digits<=8)randState.digits=_rs.digits|0;if(_rs.secs>=1&&_rs.secs<=10)randState.secs=_rs.secs|0;}}catch(e){}
+var randTimer=null;
+function randSave(){try{localStorage.setItem('rc_random_v1',JSON.stringify(randState))}catch(e){}}
+function toolsShow(which){
+  var board=which!=='random';
+  document.getElementById('boardWrap').style.display=board?'':'none';
+  document.getElementById('randomWrap').style.display=board?'none':'';
+  document.getElementById('toolsSegBoard').classList.toggle('active',board);
+  document.getElementById('toolsSegRandom').classList.toggle('active',!board);
+  if(board){randStopAuto();if(typeof wbResize==='function')wbResize();}
+  else{randRender();}
+}
+function randRender(){
+  document.getElementById('randModeNum').classList.toggle('active',randState.mode==='num');
+  document.getElementById('randModeCol').classList.toggle('active',randState.mode==='col');
+  document.getElementById('randModeDir').classList.toggle('active',randState.mode==='dir');
+  document.getElementById('randDigitRow').style.display=randState.mode==='num'?'flex':'none';
+  document.getElementById('randDigitsVal').textContent=randState.digits;
+  document.getElementById('randSecsVal').textContent=randState.secs+'s';
+  document.getElementById('randAutoBtn').textContent=randTimer?('Stop auto-repeat (every '+randState.secs+'s)'):'Start auto-repeat';
+}
+function randSetMode(m){randState.mode=m;randSave();randRoll();}
+function randDigits(d){randState.digits=Math.min(8,Math.max(1,randState.digits+d));randSave();randRoll();}
+function randSecs(d){randState.secs=Math.min(10,Math.max(1,randState.secs+d));randSave();randRender();if(randTimer){clearInterval(randTimer);randTimer=setInterval(randRoll,randState.secs*1000);randRender();}}
+function randRoll(){
+  var big=document.getElementById('randBig'),sub=document.getElementById('randSub'),stage=document.getElementById('randStage');
+  if(!big)return;
+  stage.style.background='';stage.style.color='';
+  if(randState.mode==='num'){
+    var out='';for(var i=0;i<randState.digits;i++)out+=Math.floor(Math.random()*10);
+    big.textContent=out;sub.textContent=randState.digits+(randState.digits===1?' digit':' digits');
+  }else if(randState.mode==='col'){
+    var green=Math.random()<0.5;
+    big.textContent=green?'GREEN':'RED';sub.textContent=green?'go':'stop';
+    stage.style.background=green?'#16a34a':'#dc2626';stage.style.color='#fff';
+  }else{
+    var dirs=[['\u2191 N','North'],['\u2192 E','East'],['\u2193 S','South'],['\u2190 W','West']];
+    var pick=dirs[Math.floor(Math.random()*4)];
+    big.textContent=pick[0];sub.textContent=pick[1];
+  }
+  randRender();
+}
+function randToggleAuto(){
+  if(randTimer){randStopAuto();return;}
+  randRoll();randTimer=setInterval(randRoll,randState.secs*1000);randRender();
+}
+function randStopAuto(){if(randTimer){clearInterval(randTimer);randTimer=null;var b=document.getElementById('randAutoBtn');if(b)b.textContent='Start auto-repeat';}}
+function randFullscreen(){
+  var stage=document.getElementById('randStage');
+  if(document.fullscreenElement){document.exitFullscreen();}
+  else if(stage.requestFullscreen){stage.requestFullscreen();}
 }
 </script>
 </body></html>

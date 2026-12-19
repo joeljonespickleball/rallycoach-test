@@ -1874,6 +1874,14 @@ function schedFormChanged(clinicToggled){
   }
   const hEl=document.getElementById('schedHints');if(hEl)hEl.textContent=hints.join(' ');
 }
+/* v80 (Joel Dec 19, 2026): start planning right from scheduling —
+   after a NEW lesson saves, ask whether to plan it now. */
+function schedPlanPrompt(id){
+  openModal('Lesson scheduled',
+    '<p style="margin-top:0;font-size:18px">Lesson scheduled — plan it now?</p>'
+    +'<div class="actions"><button class="btn" style="flex:1;padding:16px;font-size:18px" onclick="openPlan(\''+id+'\')">Plan now</button>'
+    +'<button class="btn secondary" style="flex:1;padding:16px;font-size:18px" onclick="closeModal()">Later</button></div>');
+}
 async function schedSave(saveAndConfirm){
   const f=window._schedForm;
   if(!f||f.saving)return; /* S3: ignore double-taps while saving */
@@ -1944,6 +1952,12 @@ async function schedSave(saveAndConfirm){
     scheduledLessons=scheduledLessons.filter(r=>r.id!==id).concat([local]);
     renderScheduleList();toast(resetMsg?('Saved offline — '+resetMsg):'Saved offline — will sync when you reconnect',resetMsg?8000:undefined);
   }
+  /* New lessons only (Copy +7d included; edits never prompt). Runs
+     after loadAll/render online and after the optimistic row offline,
+     so openPlan finds the row either way. Reset messages are edit-only
+     (schedRescheduleReset returns false/false with no edit row), so
+     they never compete with this prompt. */
+  if(!edit)schedPlanPrompt(id);
 }
 function schedCopy(id){
   const row=scheduledLessons.find(r=>r.id===id);if(!row)return;

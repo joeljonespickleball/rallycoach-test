@@ -442,7 +442,7 @@ function previewClubLogoFile(input){const f=input&&input.files&&input.files[0];i
 function downscaleClubLogo(dataUrl,cb){const img=new Image();img.onload=()=>{try{const max=1200;const s=Math.min(1,max/Math.max(img.width,img.height));const c=document.createElement('canvas');c.width=Math.max(1,Math.round(img.width*s));c.height=Math.max(1,Math.round(img.height*s));const x=c.getContext('2d');x.drawImage(img,0,0,c.width,c.height);cb(c.toDataURL('image/jpeg',0.82));}catch(e){cb(dataUrl)}};img.onerror=()=>cb(null);img.src=dataUrl}
 function saveClubLogo(){const data=window._clubLogoDraft;if(!data){toast('Choose a logo image first');return}try{const k=clubLogoKey();if(!k){toast('Sign in to a club first');return}localStorage.setItem(k,data);}catch(e){toast('Logo is too large to save on this device \u2014 try a smaller image');return}window._clubLogoDraft=null;applyClubLogo();closeModal();toast('Club logo set for '+rcOrgName())}
 function removeClubLogo(){try{const k=clubLogoKey();if(k)localStorage.removeItem(k);}catch(e){}window._clubLogoDraft=null;applyClubLogo();closeModal();toast('Club logo removed \u2014 back to the standard header')}
-const ORG_TABLES=['players','lessons','lesson_packages','evaluations','coaching_notes','scheduled_lessons'];
+const ORG_TABLES=['players','lessons','lesson_packages','evaluations','coaching_notes','scheduled_lessons','drills','lesson_plans'];
 /* S6: executeJob allowlists — only tables/RPCs the app itself queues. */
 const ALLOWED_JOB_TABLES=ORG_TABLES.concat(['lesson_attendance','package_transactions','scheduled_lesson_players']);
 const ALLOWED_JOB_RPCS=['record_lesson','apply_lesson_status','schedule_lesson'];
@@ -510,7 +510,7 @@ async function executeJob(job){
       if(!ALLOWED_JOB_TABLES.includes(t))return{message:'Queued change to an unsupported table was not saved',code:'not_allowed'};
       if(t==='evaluations'&&row.score!=null&&!validEvalScore(row.score))return{message:'Evaluation score must be a whole number from 1 to 10 — it was not saved',code:'invalid_job'};
       if(row.coach_user_id&&row.coach_user_id!==RC.user.id)return{message:'Change was recorded by a different coach — it was not saved',code:'coach_mismatch'};
-      if(!row.coach_user_id&&(t==='lessons'||t==='evaluations'||t==='coaching_notes'||t==='scheduled_lessons'))row.coach_user_id=RC.user.id;
+      if(!row.coach_user_id&&(t==='lessons'||t==='evaluations'||t==='coaching_notes'||t==='scheduled_lessons'||t==='drills'||t==='lesson_plans'))row.coach_user_id=RC.user.id;
       if(t==='lesson_attendance'||t==='package_transactions'||t==='scheduled_lesson_players'){const po=await parentOrgByParentId(t,row);if(po.error){if(isNetworkError(po.error))return po.error;return{message:'Could not confirm which club this belongs to — change did not save',code:'not_found'}}if(!po.orgId||po.orgId!==RC.org)return{message:'Change belongs to a different club — it was not saved',code:'org_mismatch'}}
       else if(ORG_TABLES.includes(t)){if(!row.organization_id)return{message:'Change has no club on it — it was not saved',code:'org_mismatch'};if(row.organization_id!==RC.org)return{message:'Change belongs to a different club — it was not saved',code:'org_mismatch'}}
       let r=await sb.from(t).insert(row);if(r.error&&r.error.code==='23505'&&row.id){let q2=sb.from(t).select('id').eq('id',row.id);if(ORG_TABLES.includes(t))q2=q2.eq('organization_id',RC.org);let ex=await q2;if(ex.data&&ex.data.length)return null}return r.error||null}
@@ -652,7 +652,7 @@ function lessonMomentStamp(d){let mo=['Jan','Feb','Mar','Apr','May','Jun','Jul',
 function openAddMoment(playerId,lessonId){let c=clients.find(x=>x.id===playerId);if(!c)return;let n=(c.notes||[]).find(x=>x.lid===lessonId);if(!n)return;openModal('Add to lesson',`<p class="subtle" style="margin-top:0">${esc(c.name)} · ${esc(n.title||'Coaching session')} (${esc(n.date)})</p><div class="field"><label>Add during the lesson</label><textarea id="momentNote" placeholder="A quick note, drill, or moment from the session…"></textarea><div class="taglabel">Tap to add a note</div>${tagChips('momentNote',LESSON_NOTE_TAGS)}<button class="btn secondary small" onclick="dictate('momentNote')">🎙 Dictate</button></div><div class="field"><label>Video from the session (optional)</label><input id="momentVideo" type="url" placeholder="Paste a YouTube or Drive link"></div><button class="btn" style="width:100%" onclick="saveLessonMoment('${playerId}','${lessonId}')">Add to lesson</button>`)}
 async function saveLessonMoment(playerId,lessonId){if(!window.RC||!RC.ready){toast('Not connected yet');return}let note=document.getElementById('momentNote').value.trim();let video=document.getElementById('momentVideo').value.trim();if(!note&&!video){toast('Add a note or a video link first');return}if(video&&!/^https?:\/\//i.test(video)){toast('Video link should start with http:// or https://');return}let c=clients.find(x=>x.id===playerId);if(!c)return;let n=(c.notes||[]).find(x=>x.lid===lessonId);if(!n)return;let entry=lessonMomentStamp(new Date())+' '+(note||'Moment from the session');if(video)entry+='\nVideo: '+video;let row={notes:((n.notes||'')?n.notes+'\n\n':'')+entry};let res=await runOrQueue({type:'update',label:'Lesson',payload:{table:'lessons',id:lessonId,row}});if(res==='error')return;closeModal();if(res==='done'){await RC.loadAll();toast('Added to lesson')}openProfile(playerId)}
 function confirmDeleteLesson(playerId,lessonId){let c=clients.find(x=>x.id===playerId);if(!c)return;let n=(c.notes||[]).find(x=>x.lid===lessonId);if(!n)return;openConfirm('Delete lesson?',`Delete <b>${esc(n.title||'Coaching session')}</b> (${esc(n.date)})${n.kind==='Group/Clinic'?' for the whole group':''}? Any package credit it deducted will be given back.`,'Delete lesson',async()=>{let params={p_lesson_id:lessonId,p_status:'deleted',p_cancellation_time:null,p_cancellation_timing:null};let res=await runOrQueue({type:'rpc',label:'Delete lesson',payload:{name:'apply_lesson_status',params}});if(res==='error')return;if(res==='done'){await RC.loadAll();toast('Lesson deleted')}openProfile(playerId)})}
-async function exportBackup(){if(!window.RC||!RC.ready){toast('Not connected yet');return}if(!navigator.onLine){toast('You are offline — reconnect to export');return}try{let tables=['players','lessons','lesson_attendance','lesson_packages','package_transactions','evaluations','coaching_notes','scheduled_lessons','scheduled_lesson_players'];let out={app:'RallyCoach',exported_at:new Date().toISOString(),organization_id:RC.org};for(let t of tables){let {data,error}=await sb.from(t).select('*');if(error)throw error;out[t]=data||[]}let blob=new Blob([JSON.stringify(out,null,2)],{type:'application/json'});let a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='rallycoach-backup-'+new Date().toISOString().slice(0,10)+'.json';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),5000);toast('Backup downloaded')}catch(e){toast('Export failed: '+((e&&e.message)||e))}}
+async function exportBackup(){if(!window.RC||!RC.ready){toast('Not connected yet');return}if(!navigator.onLine){toast('You are offline — reconnect to export');return}try{let tables=['players','lessons','lesson_attendance','lesson_packages','package_transactions','evaluations','coaching_notes','scheduled_lessons','scheduled_lesson_players','drills','lesson_plans'];let out={app:'RallyCoach',exported_at:new Date().toISOString(),organization_id:RC.org};for(let t of tables){let {data,error}=await sb.from(t).select('*');if(error)throw error;out[t]=data||[]}let blob=new Blob([JSON.stringify(out,null,2)],{type:'application/json'});let a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='rallycoach-backup-'+new Date().toISOString().slice(0,10)+'.json';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),5000);toast('Backup downloaded')}catch(e){toast('Export failed: '+((e&&e.message)||e))}}
 const TEACHINGS=[{q:"Stop trying to hit WINNERS! Get the other team to hit LOSERS!",k:["winners","losers","winner","attack","aggressive","mindset"]},{q:"The real point of this game is to hit down on the ball. And we do that by having the other team hit up on the ball.",k:["hit down","attack","dink","kitchen","unattackable","volley"]},{q:"Drill baby drill!",k:["drill","practice","repetition","reps"]},{q:"We need to attempt to do three things on every shot. Get the ball over the net, in the court, and unattackable. But if we have to do only two, make sure it's over the net and in the court. Live to fight another day",k:["shot selection","consistency","unattackable","safe","net","strategy","decision"]},{q:"When you try to be too clever you're often outsmarted",k:["clever","strategy","decision","shot selection","patience","mindset"]},{q:"Down the middle solves the riddle.",k:["middle","doubles","partner","riddle"]},{q:"Middle middle middle middle",k:["middle","doubles","partner"]},{q:"90% of our shots should be aimed at the middle of the court middle of the kitchen",k:["middle","doubles","kitchen","partner","aim","target"]},{q:"Wristy is risky",k:["wrist","wristy","dink","kitchen","volley","risky"]},{q:"Get the ball to bounce in front of your opponent.",k:["bounce","dink","kitchen","drop","opponent"]},{q:"The high point of your shot should be on your side of the net as the ball falls onto the opponent's side of the court.",k:["arc","trajectory","dink","kitchen","drop","lob"]},{q:"The way the ball travels depends on two things: the angle of the paddle face and the direction of our swing.",k:["paddle face","angle","swing","direction","dink","volley","drive"]},{q:"Ball up, paddle down. Ball down, paddle up.",k:["paddle","ready","position","volley","dink","kitchen"]},{q:"When we're moving fast, we hit slow. When we're moving slow, we can hit fast.",k:["moving","footwork","movement","fast","slow","transition","speed"]},{q:"Stay low then go.",k:["low","footwork","movement","ready","position"]},{q:"Paddle, feet, then hips.",k:["paddle","feet","hips","footwork","movement","sequence"]},{q:"The amount of backswing we use is equal to the shoulder turn.",k:["backswing","shoulder","turn","swing","preparation","drive"]},{q:"Serve and stay. Return and go.",k:["serve","return","stay","go"]}];
 function pickTeachings(hay){let scored=TEACHINGS.map(t=>({q:t.q,score:t.k.filter(k=>hay.includes(k)).length}));let best=scored.filter(x=>x.score>0).sort((a,b)=>b.score-a.score).map(x=>x.q);let fallback=["We need to attempt to do three things on every shot. Get the ball over the net, in the court, and unattackable. But if we have to do only two, make sure it's over the net and in the court. Live to fight another day","Drill baby drill!"];let out=[];best.forEach(q=>{if(out.length<2&&!out.includes(q))out.push(q)});fallback.forEach(q=>{if(out.length<2&&!out.includes(q))out.push(q)});return out}
 async function sendGreatJob(cid,lid){
@@ -854,7 +854,7 @@ function renderBusinessReport(){
   const staleCut=new Date(today);staleCut.setDate(staleCut.getDate()-30);
   const staleStr=staleCut.getFullYear()+'-'+String(staleCut.getMonth()+1).padStart(2,'0')+'-'+String(staleCut.getDate()).padStart(2,'0');
   const stale=clients.filter(c=>!c.last||c.last<staleStr);
-  let lessonPayTotal=0;const payByMethod={};clients.forEach(c=>(c.notes||[]).forEach(n=>{if(!n.lid||!lessons.has(n.lid)||n.status==='cancelled')return;if(n.payAmount!=null&&n.payMethod&&n.payMethod!=='Package'&&n.payMethod!=='Unpaid'){lessonPayTotal+=+n.payAmount;payByMethod[n.payMethod]=(payByMethod[n.payMethod]||0)+(+n.payAmount)}}));
+  let lessonPayTotal=0;const payByMethod={};clients.forEach(c=>(c.notes||[]).forEach(n=>{if(!n.lid||!lessons.has(n.lid)||(n.status==='cancelled'&&n.timing!=='within_24h'))return;if(n.payAmount!=null&&n.payMethod&&n.payMethod!=='Package'&&n.payMethod!=='Unpaid'){lessonPayTotal+=+n.payAmount;payByMethod[n.payMethod]=(payByMethod[n.payMethod]||0)+(+n.payAmount)}}));
   const mini=(label,value)=>`<div class="mini"><small>${label}</small><strong>${value}</strong></div>`;
   box.innerHTML=`<div class="profilegrid">${mini('Lessons delivered',delivered.length)}${mini('Private / Multi-player',priv+' / '+grp)}${mini('Active players',activePlayers.size)}${mini('Incomplete',incomplete)}${mini('Cancelled within 24h',cancLate)}${mini('Cancelled 24h+ ahead',cancEarly)}</div>
   ${lessonPayTotal?`<h3>Lesson payments (period)</h3><div class="profilegrid">${mini('Collected outside packages',money(lessonPayTotal))}${Object.entries(payByMethod).map(([m,v])=>mini(m,money(v))).join('')}</div>`:''}
@@ -881,11 +881,11 @@ const sb=window.supabase.createClient(SUPABASE_URL,SUPABASE_PUBLISHABLE_KEY);
 window.sb=sb;
 const RC={ready:false,org:null,user:null,role:null,isAdmin:false,F:null,D:null,balance:{}};
 window.RC=RC;
-const RC_TABLES=['organizations','coach_memberships','players','lessons','lesson_attendance','lesson_packages','package_transactions','evaluations','coaching_notes','scheduled_lessons','scheduled_lesson_players'];
+const RC_TABLES=['organizations','coach_memberships','players','lessons','lesson_attendance','lesson_packages','package_transactions','evaluations','coaching_notes','scheduled_lessons','scheduled_lesson_players','drills','lesson_plans'];
 const EXPECTED_COLS={
 organizations:['id','name','created_at'],
 coach_memberships:['id','organization_id','user_id','role','created_at'],
-players:['id','organization_id','first_name','last_name','phone','email','current_level','doubles_dupr','singles_dupr','rating_updated_at','development_goals','coaching_notes','status','created_at','updated_at'],
+players:['id','organization_id','first_name','last_name','phone','email','current_level','doubles_dupr','singles_dupr','rating_updated_at','development_goals','coaching_notes','status','created_at','updated_at','next_focus','drill_live_split'],
 lessons:['id','organization_id','title','lesson_type','lesson_date','duration_minutes','location','coach_user_id','status','cancellation_time','cancellation_timing','notes','group_name','created_at','payment_method','payment_amount'],
 lesson_attendance:['id','lesson_id','player_id','attendance_status','payment_method','payment_amount','created_at'],
 lesson_packages:['id','organization_id','player_id','package_name','lessons_purchased','lessons_used','purchase_date','status','created_at','price','amount_paid','payment_method'],
@@ -893,7 +893,9 @@ package_transactions:['id','package_id','lesson_id','player_id','credit_change',
 evaluations:['id','organization_id','player_id','coach_user_id','evaluation_date','skill_name','score','comments','created_at'],
  coaching_notes:['id','organization_id','player_id','lesson_id','coach_user_id','note','created_at'],
  scheduled_lessons:['id','organization_id','coach_user_id','state','entry_type','is_clinic','lesson_type','title','group_name','court_slot_start','court_slot_end','lesson_start','duration_minutes','location','price_per_player','expected_total','calendar_status','calendar_event_id','court_booked_at','confirmed_at','verified_at','verified_source','last_contacted_at','completed_at','converted_lesson_id','cancelled_at','cancellation_timing','notes','created_at','updated_at'],
- scheduled_lesson_players:['id','scheduled_lesson_id','player_id','is_organizer','expected_payment_method','expected_amount','created_at']};
+ scheduled_lesson_players:['id','scheduled_lesson_id','player_id','is_organizer','expected_payment_method','expected_amount','created_at'],
+ drills:['id','organization_id','coach_user_id','name','focus','minutes','players_min','players_max','setup','archived','created_at','updated_at'],
+ lesson_plans:['id','organization_id','coach_user_id','scheduled_lesson_id','focuses','drill_live_split','blocks','watch_fors','status','covered','feedback','next_focus','created_at','updated_at']};
 const F={
  players:{org:'organization_id',first:'first_name',last:'last_name',level:'current_level',goal:'development_goals'},
  lessons:{org:'organization_id',title:'title',date:'lesson_date',kind:'lesson_type',status:'status',notes:'notes',group:'group_name',timing:'cancellation_timing',paym:'payment_method',paya:'payment_amount'},
@@ -926,6 +928,8 @@ RC.loadAll=async function(){
   const txs=await get('package_transactions',null);
   const schedRows=await get('scheduled_lessons','organization_id');
   const schedPlayers=await get('scheduled_lesson_players',null);
+  RC.drills=await get('drills','organization_id');
+  RC.plans=await get('lesson_plans','organization_id');
   RC.lessonIds=new Set(lessons.map(l=>l.id));
   /* B2 fix round: remember each logged lesson's status/payment and each
      attendance row's payment, so a re-conversion after Restore can tell
@@ -979,7 +983,7 @@ RC.loadAll=async function(){
     RC.balance[pid]=bal;
     const pkgList=myPkgs.slice().sort((a,b)=>String(b[F.pkg.date]||b.created_at||'').localeCompare(String(a[F.pkg.date]||a.created_at||''))).map(k=>({id:k.id,name:k[F.pkg.name]||'Lesson package',status:String(k[F.pkg.status]||'active').toLowerCase(),purchased:+k[F.pkg.purchased]||0,used:+k[F.pkg.used]||0,date:fmt(k[F.pkg.date]),price:k[F.pkg.price]!=null&&k[F.pkg.price]!==''?+k[F.pkg.price]:null,paid:+k[F.pkg.paid]||0,method:k[F.pkg.method]||'',tx:txs.filter(t=>t[F.tx.pkg]===k.id).sort((a,b)=>String(a[F.tx.date]||'').localeCompare(String(b[F.tx.date]||''))).map(t=>({date:fmt(t[F.tx.date]),amount:+t[F.tx.amount]||0,reason:t[F.tx.reason]||''}))}));
     const nm=((p[F.players.first]||'')+' '+(p[F.players.last]||'')).trim();
-    return {id:pid,name:nm||'(unnamed player)',level:p[F.players.level]??'',type:'',lessons:myLessons.filter(l=>!['cancelled','deleted'].includes(String(l[F.lessons.status]||'').toLowerCase())).length,goal:p[F.players.goal]||'',ratings:ratings,skillNotes:skillNotes,notes:narr,last:last,packageBalance:bal,packageTotal:pkgTotal,packages:pkgList,duprD:p.doubles_dupr!=null&&p.doubles_dupr!==''?+p.doubles_dupr:null,duprS:p.singles_dupr!=null&&p.singles_dupr!==''?+p.singles_dupr:null,duprDate:fmt(p.rating_updated_at),phone:p.phone||'',email:p.email||''};
+    return {id:pid,name:nm||'(unnamed player)',level:p[F.players.level]??'',type:'',lessons:myLessons.filter(l=>!['cancelled','deleted'].includes(String(l[F.lessons.status]||'').toLowerCase())).length,goal:p[F.players.goal]||'',ratings:ratings,skillNotes:skillNotes,notes:narr,last:last,packageBalance:bal,packageTotal:pkgTotal,packages:pkgList,duprD:p.doubles_dupr!=null&&p.doubles_dupr!==''?+p.doubles_dupr:null,duprS:p.singles_dupr!=null&&p.singles_dupr!==''?+p.singles_dupr:null,duprDate:fmt(p.rating_updated_at),phone:p.phone||'',email:p.email||'',nextFocus:p.next_focus||'',split:p.drill_live_split||''};
   });
   renderAll();
 };
@@ -1614,6 +1618,7 @@ function schedCardHtml(row){
     +'<br><small class="subtle">Court slot '+esc(schedFmtTime(row.court_slot_start))+'–'+esc(schedFmtTime(row.court_slot_end))+(row.location?' · '+esc(row.location):'')+'</small>'
     +'<br><small>'+status+'</small>'
     +'<div class="actions">'+primary
+    +'<button class="btn small secondary" onclick="openPlan(\''+row.id+'\')">Plan</button>'
     +'<button class="btn small secondary" onclick="openScheduleDetail(\''+row.id+'\')">Details</button>'
     +'<button class="btn small secondary" onclick="schedCopy(\''+row.id+'\')">Copy +7d</button>'
     +'</div></div>';
@@ -1631,7 +1636,7 @@ function renderScheduleList(){
     ['Confirmed — waiting CourtReserve email',scheduledLessons.filter(r=>r.state==='confirmed_waiting_email'&&!flaggedIds.has(r.id)).sort(byStart)],
     ['Verified ✓',scheduledLessons.filter(r=>r.state==='verified_upcoming').sort(byStart)]
   ];
-  let html='';
+  let html='<div class="actions"><button class="btn small secondary" onclick="window._plan=null;openDrillLibrary()">Drill library</button></div>';
   groups.forEach(([label,rows])=>{if(rows.length)html+='<div class="sectionhead"><h2>'+esc(label)+'</h2><span class="subtle">'+rows.length+'</span></div>'+rows.map(schedCardHtml).join('')});
   const done=scheduledLessons.filter(r=>r.state==='done_logged'||r.state==='cancelled').sort((a,b)=>String(b.lesson_start).localeCompare(String(a.lesson_start)));
   if(!html&&!done.length)html='<div class="card"><div class="empty">No scheduled lessons yet.<br>Tap ＋ Add to schedule your first one.</div></div>';
@@ -1702,6 +1707,7 @@ function openScheduleDetail(id){
   if(['waiting_court','waiting_confirm','confirmed_waiting_email','verified_upcoming'].includes(row.state))actions+='<button class="btn small secondary" onclick="schedAction(\''+id+'\',\'contacted\')">Contacted</button>';
   if(row.state==='verified_upcoming'||row.state==='confirmed_waiting_email')actions+='<button class="btn small" onclick="schedComplete(\''+id+'\')">Complete</button>';
   if(!['done_logged','cancelled'].includes(row.state))actions+='<button class="btn small secondary" onclick="openScheduleForm(\''+id+'\')">Edit / reschedule</button>';
+  actions+='<button class="btn small secondary" onclick="openPlan(\''+id+'\')">Plan</button>';
   actions+='<button class="btn small secondary" onclick="schedCopy(\''+id+'\')">Copy +7d</button>';
   if(!['done_logged','cancelled'].includes(row.state))actions+='<button class="btn small secondary" onclick="schedCancel(\''+id+'\',false)">Cancel lesson</button>'+(schedNoShowAllowed(row)?'<button class="btn small secondary" onclick="schedCancel(\''+id+'\',true)">No-show</button>':'');
   if(row.state==='cancelled')actions+='<button class="btn small secondary" onclick="schedAction(\''+id+'\',\'restore\')">Restore</button>';
@@ -2143,6 +2149,197 @@ async function schedCancelSave(id,noShow){
     if(res==='done'&&resA==='done'&&res2==='done'){await RC.loadAll();renderScheduleList();toast(noShow?'No-show recorded — charged like a cancelled lesson':'Cancelled within 24h — charged like a cancelled lesson')}
     else toast('Saved offline — charge will sync when you reconnect');
   }finally{window._schedCancelBusy=null}
+}
+
+
+/* ===== v79 lesson planning (TEST build) =====
+   Joel Dec 19, 2026: NO warm-up block; drill/live split asked per
+   player, remembered; starter drills seeded, Joel edits. */
+const PLAN_FOCUSES=['Thirds','Resets','Serves / returns','Kitchen / dinks','Transition','Hands / speedups','Strategy / positioning'];
+const PLAN_SPLITS=[['mostly_drills','Mostly drills, live at end'],['half_half','Half drills, half live'],['mostly_live','Mostly live, drill to fix']];
+const STARTER_DRILLS=[
+ ['Third-shot drop ladder','Thirds',15,1,4,'Feed from kitchen, drop and move in; 7/10 in kitchen to advance'],
+ ['Third-shot drive + fifth reset','Thirds',15,2,4,'Drive third, reset the fifth, then play it out'],
+ ['Reset from transition','Resets',15,2,4,'Partner attacks from kitchen, reset soft into kitchen'],
+ ['Block / counter at kitchen','Resets',10,2,4,'Speedups at body, block back to feet'],
+ ['Deep serve + return targets','Serves / returns',10,1,4,'Serve deep middle, return deep and move in'],
+ ['Return and run','Serves / returns',10,2,4,'Return cross-court deep, sprint to kitchen line'],
+ ['Cross-court dink rally','Kitchen / dinks',15,2,4,'Dink cross-court, only attack a high ball'],
+ ['Dink to the middle / feet','Kitchen / dinks',10,2,4,'Move partner with dinks to feet and middle'],
+ ['Transition zone survival','Transition',15,2,4,'Start mid-court, reset twice then advance'],
+ ['Hands battle 7-11','Hands / speedups',10,2,4,'Kitchen volleys, first to 7, speedup off the bounce only'],
+ ['Speedup / counter drill','Hands / speedups',10,2,4,'One speeds up off dink, other counters to feet'],
+ ['Stack / positioning walk-through','Strategy / positioning',10,4,6,'Walk serve/return positioning, who takes middle'],
+ ['Middle-ball ownership game','Strategy / positioning',15,4,6,'Live points, middle ball called out loud every time'],
+ ['Clinic rotation: king of the court','Strategy / positioning',20,5,8,'Winners stay, split after 2 wins, coach feeds in']];
+function planFor(schedId){return (RC.plans||[]).find(p=>p.scheduled_lesson_id===schedId)||null}
+function planBlocksTotal(blocks){return (blocks||[]).reduce((s,b)=>s+(+b.minutes||0),0)}
+function planDefaultBlocks(duration,split,clinic){
+  const d=+duration||60;
+  if(clinic||d>=90)return[{name:'Focus drill',kind:'drill',minutes:30,done:false},{name:'Rotations',kind:'drill',minutes:30,done:false},{name:'Live games — coaching stops',kind:'live',minutes:Math.max(10,d-60),done:false}];
+  const drill=split==='mostly_drills'?40:split==='mostly_live'?20:30;
+  return[{name:'Focus drill',kind:'drill',minutes:drill,done:false},{name:'Live application',kind:'live',minutes:Math.max(10,d-drill-10),done:false},{name:'Finish — game points',kind:'live',minutes:10,done:false}];
+}
+function planPlayerContext(c){
+  const lessons=(c.notes||[]).filter(n=>n.lid&&LESSON_KINDS.includes(n.kind)&&n.status!=='cancelled'&&n.status!=='deleted');
+  const last=lessons[lessons.length-1];
+  const low=Object.entries(c.ratings||{}).filter(([,v])=>v).sort((a,b)=>a[1]-b[1]).slice(0,3);
+  const note=(c.notes||[]).filter(n=>n.kind==='Note').slice(-1)[0];
+  return{lastFocus:(last&&(last.next||last.title))||'',lastDate:last?last.date:'',low:low,nextFocus:c.nextFocus||'',note:note?note.notes:'',level:c.level||'',dupr:c.duprD};
+}
+function planLevelSpread(row){
+  const ps=(row.players||[]).map(p=>clients.find(x=>x.id===p.player_id)).filter(Boolean);
+  const lv=ps.map(c=>parseFloat(c.level)).filter(v=>!isNaN(v));
+  if(lv.length<2)return'';
+  return 'Levels '+Math.min(...lv).toFixed(1)+'–'+Math.max(...lv).toFixed(1)+(Math.max(...lv)-Math.min(...lv)>=1?' — wide spread: pair strongest with weakest, rotate often':' — close levels: competitive pairings OK');
+}
+async function planSeedDrills(){
+  if(window._seeding)return;window._seeding=true;
+  try{await planSeedInner()}finally{window._seeding=false}
+}
+async function planSeedInner(){
+  if(!window.RC||!RC.ready){toast('Not connected yet');return}
+  let n=0;
+  for(const [name,focus,minutes,pmin,pmax,setup] of STARTER_DRILLS){
+    if((RC.drills||[]).some(d=>d.name===name&&!d.archived))continue;
+    const row={id:rcUuid(),organization_id:RC.org,coach_user_id:RC.user.id,name,focus,minutes,players_min:pmin,players_max:pmax,setup,archived:false};
+    const res=await runOrQueue({type:'insert',label:'Drill',payload:{table:'drills',row}});
+    if(res==='error')return; n++;RC.drills=RC.drills||[];RC.drills.push(row);
+  }
+  toast(n?('Starter drills added: '+n):'Starter drills already there');
+  openDrillLibrary();
+}
+function openDrillLibrary(){
+  const drills=(RC.drills||[]).filter(d=>!d.archived);
+  let html=drills.length?drills.map(d=>'<div class="card" style="margin:8px 0"><strong>'+esc(d.name)+'</strong> <span class="badge">'+esc(d.focus)+'</span><br><small class="subtle">'+(+d.minutes)+' min'+(d.players_min?' · '+d.players_min+(d.players_max&&d.players_max!==d.players_min?'–'+d.players_max:'')+' players':'')+(d.setup?' · '+esc(d.setup):'')+'</small><div class="actions"><button class="btn small secondary" onclick="openDrillForm(\''+d.id+'\')">Edit</button><button class="btn small secondary" onclick="planArchiveDrill(\''+d.id+'\')">Archive</button></div></div>').join('')
+    :'<div class="empty">No drills yet. Seed the starter set, then edit them into yours.</div>';
+  openModal('Drill library',html+'<div class="actions">'+(window._plan?'<button class="btn secondary" onclick="renderPlanModal(planRow())">← Back to plan</button>':'')+'<button class="btn" onclick="openDrillForm()">＋ Add drill</button><button class="btn secondary" onclick="planSeedDrills()">Seed starter drills</button></div>');
+}
+function openDrillForm(id){
+  const d=id?(RC.drills||[]).find(x=>x.id===id):null;
+  openModal(d?'Edit drill':'Add drill',
+   '<div class="field"><label>Name</label><input id="drillName" value="'+esc(d?d.name:'')+'"></div>'
+   +'<div class="field"><label>Focus</label><select id="drillFocus">'+PLAN_FOCUSES.map(f=>'<option'+(d&&d.focus===f?' selected':'')+'>'+esc(f)+'</option>').join('')+'</select></div>'
+   +'<div class="two"><div class="field"><label>Minutes</label><input id="drillMin" type="number" min="1" max="240" value="'+(d?+d.minutes:15)+'"></div>'
+   +'<div class="field"><label>Players (min–max)</label><input id="drillPlayers" placeholder="2-4" value="'+(d&&d.players_min?d.players_min+(d.players_max&&d.players_max!==d.players_min?'-'+d.players_max:''):'')+'"></div></div>'
+   +'<div class="field"><label>Setup / how it runs</label><textarea id="drillSetup" rows="2">'+esc(d?d.setup||'':'')+'</textarea></div>'
+   +'<div class="actions"><button class="btn" onclick="planSaveDrill(\''+(id||'')+'\')">Save drill</button><button class="btn secondary" onclick="openDrillLibrary()">Back</button></div>');
+}
+async function planSaveDrill(id){
+  if(window._drillSaving)return;window._drillSaving=true;
+  try{await planSaveDrillInner(id)}finally{window._drillSaving=false}
+}
+async function planSaveDrillInner(id){
+  const name=document.getElementById('drillName').value.trim();
+  if(!name){toast('Name the drill');return}
+  const pm=(document.getElementById('drillPlayers').value||'').match(/(\d+)\s*(?:-\s*(\d+))?/);
+  if(pm&&(+pm[1]<1||(pm[2]&&+pm[2]<+pm[1]))){toast('Players range looks wrong — use e.g. 2-4');return}
+  const row={name,focus:document.getElementById('drillFocus').value,minutes:Math.max(1,Math.min(240,+document.getElementById('drillMin').value||15)),players_min:pm?+pm[1]:null,players_max:pm?(pm[2]?+pm[2]:+pm[1]):null,setup:document.getElementById('drillSetup').value.trim()||null};
+  let res;
+  if(id)res=await runOrQueue({type:'update',label:'Drill',payload:{table:'drills',id,row}});
+  else{window._newDrillId=rcUuid();res=await runOrQueue({type:'insert',label:'Drill',payload:{table:'drills',row:Object.assign({id:window._newDrillId,organization_id:RC.org,coach_user_id:RC.user.id,archived:false},row)}})}
+  if(res==='error')return;
+  RC.drills=RC.drills||[];
+  if(id){const d=RC.drills.find(x=>x.id===id);if(d)Object.assign(d,row)}
+  else RC.drills.push(Object.assign({id:window._newDrillId,organization_id:RC.org,coach_user_id:RC.user.id,archived:false},row));
+  toast(res==='done'?'Drill saved':'Drill saved offline — will sync');
+  openDrillLibrary();
+}
+async function planArchiveDrill(id){
+  const res=await runOrQueue({type:'update',label:'Drill',payload:{table:'drills',id,row:{archived:true}}});
+  if(res==='error')return;
+  const d=(RC.drills||[]).find(x=>x.id===id);if(d)d.archived=true;
+  openDrillLibrary();
+}
+function openPlan(schedId){
+  const row=scheduledLessons.find(r=>r.id===schedId);if(!row)return;
+  const plan=planFor(schedId);
+  const players=(row.players||[]).map(p=>clients.find(x=>x.id===p.player_id)).filter(Boolean);
+  const org=players.find(c=>c.id===schedOrganizer(row))||players[0];
+  const split=(plan&&plan.drill_live_split)||(org&&org.split)||'half_half';
+  window._plan={schedId,planId:plan?plan.id:null,
+    focuses:plan?[...(plan.focuses||[])]:[],
+    split,
+    blocks:plan?JSON.parse(JSON.stringify(plan.blocks||[])):planDefaultBlocks(row.duration_minutes,split,row.is_clinic),
+    watch:plan?Object.assign({},plan.watch_fors||{}):{},
+    covered:plan?(plan.covered||''):'',feedback:plan?(plan.feedback||''):'',next:plan?(plan.next_focus||''):'',defaultBlocks:!plan};
+  renderPlanModal(row);
+}
+function renderPlanModal(row){
+  const st=window._plan;const plan=planFor(row.id);
+  const players=(row.players||[]).map(p=>clients.find(x=>x.id===p.player_id)).filter(Boolean);
+  const ctx=players.map(c=>{const x=planPlayerContext(c);
+    return '<div style="margin:6px 0"><strong>'+esc(c.name)+'</strong>'+(x.level?' <span class="subtle">'+esc(x.level)+'</span>':'')+(x.dupr!=null?' <span class="subtle">DUPR '+duprText(x.dupr)+'</span>':'')
+    +(x.nextFocus?'<br><small>Next focus: <b>'+esc(x.nextFocus)+'</b></small>':'')
+    +(x.lastFocus?'<br><small class="subtle">Last ('+esc(x.lastDate)+'): '+esc(x.lastFocus)+'</small>':'')
+    +(x.low.length?'<br><small class="subtle">Lowest: '+x.low.map(([s,v])=>esc(s)+' '+v+'/10').join(' · ')+'</small>':'')
+    +(x.note?'<br><small class="subtle">Note: '+esc(x.note)+'</small>':'')+'</div>'}).join('');
+  const total=planBlocksTotal(st.blocks),dur=+row.duration_minutes||60;
+  const drills=(RC.drills||[]).filter(d=>!d.archived);
+  openModal('Plan — '+schedTitle(row),
+   '<p class="subtle" style="margin-top:0">'+esc(schedFmtWhen(row.lesson_start))+' · '+dur+' min · no warm-up (their time)</p>'
+   +ctx+(planLevelSpread(row)?'<p><small>'+esc(planLevelSpread(row))+'</small></p>':'')
+   +'<div class="field"><label>Focus (tap 1–3)</label><div class="actions">'+PLAN_FOCUSES.map(f=>'<button class="btn small '+(st.focuses.includes(f)?'':'secondary')+'" onclick="planToggleFocus(\''+esc(f)+'\')">'+esc(f)+'</button>').join('')+'</div></div>'
+   +'<div class="field"><label>Drill / live split (remembered per player)</label><select id="planSplit" onchange="planSetSplit(this.value)">'+PLAN_SPLITS.map(([v,l])=>'<option value="'+v+'"'+(st.split===v?' selected':'')+'>'+l+'</option>').join('')+'</select></div>'
+   +'<h3>Blocks — '+total+' / '+dur+' min'+(total>dur?' <span style="color:var(--red,#c0392b)">over by '+(total-dur)+'</span>':'')+'</h3>'
+   +st.blocks.map((b,i)=>'<div class="card" style="margin:6px 0;padding:10px"><label style="display:flex;gap:10px;align-items:center;font-size:17px"><input type="checkbox" '+(b.done?'checked':'')+' onchange="planToggleBlock('+i+',this.checked)" style="width:24px;height:24px"><span style="flex:1;'+(b.done?'text-decoration:line-through;opacity:.6':'')+'"><b>'+esc(b.name)+'</b> <span class="subtle">'+esc(b.kind)+' · '+(+b.minutes)+' min</span>'+(b.setup?'<br><small class="subtle">'+esc(b.setup)+'</small>':'')+'</span></label>'
+     +'<div class="actions"><button class="btn small secondary" onclick="planMoveBlock('+i+',-1)">↑</button><button class="btn small secondary" onclick="planMoveBlock('+i+',1)">↓</button><button class="btn small secondary" onclick="planBlockMinutes('+i+',-5)">−5</button><button class="btn small secondary" onclick="planBlockMinutes('+i+',5)">+5</button><button class="btn small secondary" onclick="planRemoveBlock('+i+')">Remove</button></div></div>').join('')
+   +'<div class="field"><label>Add drill from library</label><select id="planDrillPick"><option value="">Choose drill…</option>'+drills.map(d=>'<option value="'+d.id+'">'+esc(d.name)+' · '+esc(d.focus)+' · '+(+d.minutes)+'m</option>').join('')+'</select></div>'
+   +'<div class="actions"><button class="btn small" onclick="planAddDrillBlock()">Add drill</button><button class="btn small secondary" onclick="planAddFreeBlock()">Add live block</button><button class="btn small secondary" onclick="planHarvest();openDrillLibrary()">Drill library</button></div>'
+   +(players.length>1?'<h3>Watch-fors</h3>'+players.map(c=>'<div class="field"><label>'+esc(c.name)+'</label><input data-watch="'+c.id+'" value="'+esc(st.watch[c.id]||'')+'" placeholder="Watch for…"></div>').join(''):'')
+   +'<h3>Close the loop (after)</h3>'
+   +'<div class="field"><label>Covered</label><input id="planCovered" value="'+esc(st.covered||'')+'" placeholder="What you actually covered"></div>'
+   +'<div class="field"><label>Player feedback</label><input id="planFeedback" value="'+esc(st.feedback||'')+'" placeholder="What they said / asked for"></div>'
+   +'<div class="field"><label>Next focus</label><input id="planNext" value="'+esc(st.next||'')+'" placeholder="Feeds their next plan"></div>'
+   +'<div class="actions"><button class="btn" onclick="planSave()">Save plan</button><button class="btn secondary" onclick="closeModal()">Close</button></div>');
+}
+function planHarvest(){const st=window._plan;if(!st)return;const g=id=>document.getElementById(id);
+  if(g('planCovered'))st.covered=g('planCovered').value;
+  if(g('planFeedback'))st.feedback=g('planFeedback').value;
+  if(g('planNext'))st.next=g('planNext').value;
+  document.querySelectorAll('[data-watch]').forEach(e=>{st.watch[e.dataset.watch]=e.value});}
+function planRow(){return scheduledLessons.find(r=>r.id===window._plan.schedId)}
+function planToggleFocus(f){const st=window._plan;planHarvest();const i=st.focuses.indexOf(f);if(i>=0)st.focuses.splice(i,1);else{if(st.focuses.length>=3){toast('Pick up to 3 focuses');return}st.focuses.push(f)}renderPlanModal(planRow())}
+function planSetSplit(v){planHarvest();const st=window._plan;st.split=v;if(st.defaultBlocks){const r=planRow();st.blocks=planDefaultBlocks(r.duration_minutes,v,r.is_clinic)}renderPlanModal(planRow())}
+function planToggleBlock(i,v){planHarvest();window._plan.blocks[i].done=!!v;renderPlanModal(planRow())}
+function planMoveBlock(i,d){planHarvest();window._plan.defaultBlocks=false;const b=window._plan.blocks;const j=i+d;if(j<0||j>=b.length)return;[b[i],b[j]]=[b[j],b[i]];renderPlanModal(planRow())}
+function planBlockMinutes(i,d){planHarvest();window._plan.defaultBlocks=false;window._plan.blocks[i].minutes=Math.max(5,(+window._plan.blocks[i].minutes||0)+d);renderPlanModal(planRow())}
+function planRemoveBlock(i){planHarvest();window._plan.defaultBlocks=false;window._plan.blocks.splice(i,1);renderPlanModal(planRow())}
+function planAddDrillBlock(){planHarvest();window._plan.defaultBlocks=false;const id=document.getElementById('planDrillPick').value;const d=(RC.drills||[]).find(x=>x.id===id);if(!d){toast('Choose a drill first');return}window._plan.blocks.push({name:d.name,kind:'drill',minutes:+d.minutes||15,drill_id:d.id,setup:d.setup||'',done:false});renderPlanModal(planRow())}
+function planAddFreeBlock(){planHarvest();window._plan.defaultBlocks=false;window._plan.blocks.push({name:'Live application',kind:'live',minutes:15,done:false});renderPlanModal(planRow())}
+async function planSave(){
+  if(window._planSaving)return;window._planSaving=true;
+  try{await planSaveInner()}finally{window._planSaving=false}
+}
+async function planSaveInner(){
+  const st=window._plan,row=planRow();if(!row)return;
+  planHarvest();
+  const watch={};Object.entries(st.watch||{}).forEach(([k,v])=>{if(String(v).trim())watch[k]=String(v).trim()});
+  const covered=(st.covered||'').trim()||null;
+  const feedback=(st.feedback||'').trim()||null;
+  const next=(st.next||'').trim()||null;
+  const done=st.blocks.length&&st.blocks.every(b=>b.done);
+  const fields={focuses:st.focuses,drill_live_split:st.split,blocks:st.blocks,watch_fors:watch,status:(done||covered)?'done':'draft',covered,feedback,next_focus:next};
+  let res;
+  if(st.planId)res=await runOrQueue({type:'update',label:'Lesson plan',payload:{table:'lesson_plans',id:st.planId,row:fields}});
+  else{const id=rcUuid();res=await runOrQueue({type:'insert',label:'Lesson plan',payload:{table:'lesson_plans',row:Object.assign({id,organization_id:RC.org,coach_user_id:RC.user.id,scheduled_lesson_id:row.id},fields)}});if(res!=='error')st.planId=id}
+  if(res==='error')return;
+  /* B2: optimistic cache so offline reopen finds this plan instead of
+     queueing a duplicate insert against the unique constraint. */
+  RC.plans=RC.plans||[];const cached=Object.assign({id:st.planId,organization_id:RC.org,coach_user_id:RC.user.id,scheduled_lesson_id:row.id},fields);
+  const ci=RC.plans.findIndex(x=>x.id===st.planId);if(ci>=0)RC.plans[ci]=cached;else RC.plans.push(cached);
+  /* B3: remembered split/next-focus are per-player: write only for
+     single-player lessons, never stamp a group plan onto everyone.
+     next_focus written including null so clearing actually clears. */
+  const pids=(row.players||[]).map(p=>p.player_id);
+  if(pids.length===1){
+    const r2=await runOrQueue({type:'update',label:'Player plan defaults',payload:{table:'players',id:pids[0],row:{drill_live_split:st.split,next_focus:next}}});
+    if(r2==='error')return;
+    const c=clients.find(x=>x.id===pids[0]);if(c){c.split=st.split;c.nextFocus=next||''}
+  }
+  if(res==='done')await RC.loadAll();
+  toast(res==='done'?'Plan saved':'Plan saved offline — will sync');
+  closeModal();renderScheduleList();
 }
 
 </script>

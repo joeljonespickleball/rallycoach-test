@@ -1,0 +1,401 @@
+-- ============================================================================
+-- RallyCoach v81 self-serve signup + coach invites — LIVE PROJECT
+-- Run ONLY in the live RallyCoach project, ref svwixvsafqhcvaoeplkm.
+-- *** STOP AND CHECK THE REF IN THE DASHBOARD URL BEFORE RUNNING. ***
+-- Body byte-identical to signup-invites-test.sql (proven on test,
+-- G1/G2/G3 passed Dec 20-21, 2026); only this header differs.
+-- Idempotent: safe to run twice. Single transaction.
+-- Adds: organizations.plan / created_by / creation_request_id /
+-- trial_ends_at (existing organization keeps plan NULL = legacy),
+-- coach_invites table (hashed single-use expiring tokens, RPC-only
+-- access, no table grants to anyone), and RPCs:
+--   create_organization(name, plan, request_id)  -- atomic org+owner+drills
+--   create_coach_invite(org, email, role)         -- owner/admin only
+--   list_coach_invites(org)                       -- owner/admin, safe cols
+--   revoke_coach_invite(invite_id)                -- owner/admin of that org
+--   accept_coach_invite(token)                    -- email must match invite
+-- Plan choice is stored only. Player-cap enforcement and Stripe billing
+-- are OUT of scope for this slice. No service-role key anywhere client-side.
+-- Deploy order: SQL first, then v81 app (organizations verifyCols includes
+-- the new columns, so the app blocks until this has run).
+-- Prereqs: P1 roles (is_org_member/is_org_admin), v78 scheduling,
+-- v79/v80 lesson planning (drills table) already live.
+-- ============================================================================
+begin;
+
+-- ---------------------------------------------------------------------------
+-- 1. Organization plan / provenance columns (existing orgs keep plan NULL)
+-- ---------------------------------------------------------------------------
+alter table public.organizations add column if not exists plan text;
+alter table public.organizations add column if not exists created_by uuid;
+alter table public.organizations add column if not exists creation_request_id uuid;
+alter table public.organizations add column if not exists trial_ends_at timestamptz;
+
+do $$ begin
+  if not exists (select 1 from pg_constraint where conname='organizations_plan_check') then
+    alter table public.organizations add constraint organizations_plan_check
+      check (plan is null or plan in ('individual','club','large'));
+  end if;
+end $$;
+
+-- Idempotency key for create_organization: one org per (creator, request).
+create unique index if not exists organizations_creation_request_uidx
+  on public.organizations (created_by, creation_request_id)
+  where creation_request_id is not null;
+
+-- One membership per user per organization. accept_coach_invite's
+-- ON CONFLICT depends on this; creating it here also surfaces any
+-- pre-existing duplicate membership rows (the transaction fails safely
+-- and nothing is applied until they are deduped).
+create unique index if not exists coach_memberships_org_user_uidx
+  on public.coach_memberships (organization_id, user_id);
+
+-- Re-assert P1 write hygiene now that self-serve signups exist:
+-- authenticated may read organizations/memberships (RLS still applies)
+-- but never write them directly — creation/invites go through RPCs.
+revoke all on public.organizations, public.coach_memberships from anon, public;
+revoke insert, update, delete, truncate, references, trigger
+  on public.organizations, public.coach_memberships from authenticated;
+grant select on public.organizations, public.coach_memberships to authenticated;
+
+-- ---------------------------------------------------------------------------
+-- 2. Coach invites. Token plaintext is returned ONCE by create_coach_invite
+--    and never stored; only its SHA-256 hash lives here.
+-- ---------------------------------------------------------------------------
+create table if not exists public.coach_invites (
+  id uuid primary key default gen_random_uuid(),
+  organization_id uuid not null references public.organizations (id) on delete cascade,
+  email text not null check (email = lower(btrim(email)) and position('@' in email) > 1),
+  role text not null check (role in ('coach','admin')),
+  token_hash text not null unique check (length(token_hash) = 64),
+  invited_by uuid not null,
+  expires_at timestamptz not null,
+  accepted_at timestamptz,
+  accepted_by uuid,
+  revoked_at timestamptz,
+  created_at timestamptz not null default now(),
+  constraint coach_invites_one_outcome check (accepted_at is null or revoked_at is null)
+);
+
+create index if not exists coach_invites_org_idx
+  on public.coach_invites (organization_id, created_at desc);
+create index if not exists coach_invites_email_idx
+  on public.coach_invites (email) where accepted_at is null and revoked_at is null;
+-- At most one pending invite per organization+email.
+create unique index if not exists coach_invites_pending_uidx
+  on public.coach_invites (organization_id, email)
+  where accepted_at is null and revoked_at is null;
+
+-- RLS on, and deliberately NO policies and NO table grants: every access
+-- goes through the security-definer RPCs below, which check auth.uid(),
+-- role, expiry and email themselves. Even an org admin cannot read
+-- token_hash through the API.
+alter table public.coach_invites enable row level security;
+revoke all on public.coach_invites from anon, authenticated, public;
+
+-- ---------------------------------------------------------------------------
+-- 2b. Confirmed-account check. Invite email matching is only meaningful
+--     if the account's email is confirmed; this also rejects anonymous
+--     sign-ins (no email, never confirmed) regardless of Auth settings.
+--     Returns the account email from auth.users (not the JWT claim, so a
+--     stale JWT after an email change cannot match an old invite).
+-- ---------------------------------------------------------------------------
+create or replace function public.rc_require_confirmed_user()
+returns text
+language plpgsql security definer set search_path to 'public'
+as $function$
+declare v_email text; v_confirmed timestamptz;
+begin
+  if auth.uid() is null then raise exception 'not_signed_in'; end if;
+  select lower(btrim(email)), email_confirmed_at into v_email, v_confirmed
+    from auth.users where id = auth.uid();
+  if not found or v_email is null or v_email = '' or v_confirmed is null then
+    raise exception 'email_not_confirmed'; end if;
+  return v_email;
+end;
+$function$;
+revoke execute on function public.rc_require_confirmed_user() from anon, authenticated, public;
+
+-- ---------------------------------------------------------------------------
+-- 3. create_organization — atomic: organization + owner membership +
+--    starter drills (same 14 as STARTER_DRILLS in the app; keep in sync).
+--    Idempotent on (caller, p_request_id): a double-tap or retry with the
+--    same request id returns the same organization instead of a duplicate.
+--    A caller who already belongs to an organization cannot create another
+--    in this slice (the idempotent-retry case above is checked first).
+-- ---------------------------------------------------------------------------
+create or replace function public.create_organization(
+  p_name text, p_plan text, p_request_id uuid)
+returns jsonb
+language plpgsql security definer set search_path to 'public'
+as $function$
+declare
+  v_uid uuid := auth.uid();
+  v_name text := btrim(coalesce(p_name,''));
+  v_org public.organizations%rowtype;
+  v_created boolean := false;
+begin
+  perform public.rc_require_confirmed_user();
+  if length(v_name) < 2 or length(v_name) > 80 then
+    raise exception 'invalid_organization_name'; end if;
+  if p_plan not in ('individual','club','large') then
+    raise exception 'invalid_plan'; end if;
+  if p_request_id is null then raise exception 'missing_request_id'; end if;
+
+  -- Serialize concurrent creates by the same user (double-tap race).
+  perform pg_advisory_xact_lock(hashtextextended(v_uid::text, 81));
+
+  select * into v_org from public.organizations
+   where created_by = v_uid and creation_request_id = p_request_id;
+  if found then
+    return jsonb_build_object('organization_id', v_org.id, 'name', v_org.name,
+      'plan', v_org.plan, 'role', 'owner', 'created', false);
+  end if;
+
+  if exists (select 1 from public.coach_memberships where user_id = v_uid) then
+    raise exception 'already_belongs_to_organization'; end if;
+
+  insert into public.organizations (name, plan, created_by, creation_request_id, trial_ends_at)
+  values (v_name, p_plan, v_uid, p_request_id, now() + interval '14 days')
+  returning * into v_org;
+  v_created := true;
+
+  insert into public.coach_memberships (organization_id, user_id, role)
+  values (v_org.id, v_uid, 'owner');
+
+  insert into public.drills
+    (organization_id, coach_user_id, name, focus, minutes, players_min, players_max, setup, archived)
+  select v_org.id, v_uid, d.name, d.focus, d.minutes, d.pmin, d.pmax, d.setup, false
+  from (values
+    ('Third-shot drop ladder','Thirds',15,1,4,'Feed from kitchen, drop and move in; 7/10 in kitchen to advance'),
+    ('Third-shot drive + fifth reset','Thirds',15,2,4,'Drive third, reset the fifth, then play it out'),
+    ('Reset from transition','Resets',15,2,4,'Partner attacks from kitchen, reset soft into kitchen'),
+    ('Block / counter at kitchen','Resets',10,2,4,'Speedups at body, block back to feet'),
+    ('Deep serve + return targets','Serves / returns',10,1,4,'Serve deep middle, return deep and move in'),
+    ('Return and run','Serves / returns',10,2,4,'Return cross-court deep, sprint to kitchen line'),
+    ('Cross-court dink rally','Kitchen / dinks',15,2,4,'Dink cross-court, only attack a high ball'),
+    ('Dink to the middle / feet','Kitchen / dinks',10,2,4,'Move partner with dinks to feet and middle'),
+    ('Transition zone survival','Transition',15,2,4,'Start mid-court, reset twice then advance'),
+    ('Hands battle 7-11','Hands / speedups',10,2,4,'Kitchen volleys, first to 7, speedup off the bounce only'),
+    ('Speedup / counter drill','Hands / speedups',10,2,4,'One speeds up off dink, other counters to feet'),
+    ('Stack / positioning walk-through','Strategy / positioning',10,4,6,'Walk serve/return positioning, who takes middle'),
+    ('Middle-ball ownership game','Strategy / positioning',15,4,6,'Live points, middle ball called out loud every time'),
+    ('Clinic rotation: king of the court','Strategy / positioning',20,5,8,'Winners stay, split after 2 wins, coach feeds in')
+  ) as d(name, focus, minutes, pmin, pmax, setup);
+
+  return jsonb_build_object('organization_id', v_org.id, 'name', v_org.name,
+    'plan', v_org.plan, 'role', 'owner', 'created', v_created,
+    'trial_ends_at', v_org.trial_ends_at);
+end;
+$function$;
+
+-- ---------------------------------------------------------------------------
+-- 4. create_coach_invite — owner/admin only. Returns the plaintext token
+--    ONCE (the app builds a copyable link; no email is sent by RallyCoach
+--    in this slice). A fresh invite for the same org+email supersedes any
+--    still-pending one, so only the newest link works.
+-- ---------------------------------------------------------------------------
+create or replace function public.create_coach_invite(
+  p_organization_id uuid, p_email text, p_role text)
+returns jsonb
+language plpgsql security definer set search_path to 'public'
+as $function$
+declare
+  v_uid uuid := auth.uid();
+  v_email text := lower(btrim(coalesce(p_email,'')));
+  v_token text;
+  v_invite public.coach_invites%rowtype;
+begin
+  if v_uid is null then raise exception 'not_signed_in'; end if;
+  if not public.is_org_admin(p_organization_id) then
+    raise exception 'not_organization_admin'; end if;
+  if p_role not in ('coach','admin') then raise exception 'invalid_role'; end if;
+  if v_email !~ '^[^@\s]+@[^@\s]+\.[^@\s]+$' then
+    raise exception 'invalid_email'; end if;
+  if exists (
+    select 1 from public.coach_memberships m
+    join auth.users u on u.id = m.user_id
+    where m.organization_id = p_organization_id
+      and lower(u.email) = v_email) then
+    raise exception 'already_a_member'; end if;
+
+  perform pg_advisory_xact_lock(
+    hashtextextended(p_organization_id::text || ':' || v_email, 81));
+  update public.coach_invites set revoked_at = now()
+   where organization_id = p_organization_id and email = v_email
+     and accepted_at is null and revoked_at is null;
+
+  v_token := replace(gen_random_uuid()::text,'-','')
+          || replace(gen_random_uuid()::text,'-','');
+  insert into public.coach_invites
+    (organization_id, email, role, token_hash, invited_by, expires_at)
+  values (p_organization_id, v_email, p_role,
+          encode(sha256(convert_to(v_token,'UTF8')),'hex'),
+          v_uid, now() + interval '7 days')
+  returning * into v_invite;
+
+  return jsonb_build_object('invite_id', v_invite.id, 'email', v_invite.email,
+    'role', v_invite.role, 'token', v_token, 'expires_at', v_invite.expires_at);
+end;
+$function$;
+
+-- ---------------------------------------------------------------------------
+-- 5. list_coach_invites — owner/admin only, safe columns only (no hash).
+--    Pending = not accepted, not revoked (expired ones flagged, so an
+--    admin can see and re-issue).
+-- ---------------------------------------------------------------------------
+create or replace function public.list_coach_invites(p_organization_id uuid)
+returns jsonb
+language plpgsql security definer set search_path to 'public'
+as $function$
+declare v_out jsonb;
+begin
+  if auth.uid() is null then raise exception 'not_signed_in'; end if;
+  if not public.is_org_admin(p_organization_id) then
+    raise exception 'not_organization_admin'; end if;
+  select coalesce(jsonb_agg(jsonb_build_object(
+           'invite_id', i.id, 'email', i.email, 'role', i.role,
+           'expires_at', i.expires_at, 'created_at', i.created_at,
+           'expired', i.expires_at <= now())
+         order by i.created_at desc), '[]'::jsonb)
+    into v_out
+    from public.coach_invites i
+   where i.organization_id = p_organization_id
+     and i.accepted_at is null and i.revoked_at is null;
+  return v_out;
+end;
+$function$;
+
+-- ---------------------------------------------------------------------------
+-- 6. revoke_coach_invite — owner/admin of the invite's organization.
+--    Revoking an already-revoked invite is a no-op success; an accepted
+--    invite cannot be revoked.
+-- ---------------------------------------------------------------------------
+create or replace function public.revoke_coach_invite(p_invite_id uuid)
+returns jsonb
+language plpgsql security definer set search_path to 'public'
+as $function$
+declare v_invite public.coach_invites%rowtype;
+begin
+  if auth.uid() is null then raise exception 'not_signed_in'; end if;
+  select * into v_invite from public.coach_invites where id = p_invite_id for update;
+  if not found then raise exception 'invite_not_found'; end if;
+  if not public.is_org_admin(v_invite.organization_id) then
+    raise exception 'not_organization_admin'; end if;
+  if v_invite.accepted_at is not null then raise exception 'invite_already_accepted'; end if;
+  if v_invite.revoked_at is null then
+    update public.coach_invites set revoked_at = now() where id = p_invite_id;
+  end if;
+  return jsonb_build_object('invite_id', p_invite_id, 'revoked', true);
+end;
+$function$;
+
+-- ---------------------------------------------------------------------------
+-- 7. accept_coach_invite — caller must be signed in with the invited
+--    email. Single-use: row is locked, outcome checked, membership +
+--    accepted mark commit together. Retry by the same user after a
+--    successful accept returns the same result (idempotent).
+-- ---------------------------------------------------------------------------
+create or replace function public.accept_coach_invite(p_token text)
+returns jsonb
+language plpgsql security definer set search_path to 'public'
+as $function$
+declare
+  v_uid uuid := auth.uid();
+  v_email text;
+  v_invite public.coach_invites%rowtype;
+  v_org_name text;
+  v_existing_role text;
+begin
+  v_email := public.rc_require_confirmed_user();
+  -- Same per-user lock as create_organization: the two cannot race.
+  perform pg_advisory_xact_lock(hashtextextended(v_uid::text, 81));
+  if p_token is null or length(btrim(p_token)) < 32 then
+    raise exception 'invite_not_found'; end if;
+  select * into v_invite from public.coach_invites
+   where token_hash = encode(sha256(convert_to(btrim(p_token),'UTF8')),'hex')
+   for update;
+  if not found then raise exception 'invite_not_found'; end if;
+  if v_invite.accepted_at is not null then
+    if v_invite.accepted_by = v_uid then
+      select name into v_org_name from public.organizations
+       where id = v_invite.organization_id;
+      return jsonb_build_object('organization_id', v_invite.organization_id,
+        'name', v_org_name, 'role', v_invite.role, 'already_accepted', true);
+    end if;
+    raise exception 'invite_already_used';
+  end if;
+  if v_invite.revoked_at is not null then raise exception 'invite_revoked'; end if;
+  if v_invite.expires_at <= now() then raise exception 'invite_expired'; end if;
+  if v_email = '' or v_email <> v_invite.email then
+    raise exception 'invite_email_mismatch'; end if;
+
+  select role into v_existing_role from public.coach_memberships
+   where organization_id = v_invite.organization_id and user_id = v_uid;
+  if not found then
+    insert into public.coach_memberships (organization_id, user_id, role)
+    values (v_invite.organization_id, v_uid, v_invite.role)
+    on conflict (organization_id, user_id) do nothing;
+    v_existing_role := v_invite.role;
+  end if;
+
+  update public.coach_invites
+     set accepted_at = now(), accepted_by = v_uid
+   where id = v_invite.id;
+
+  select name into v_org_name from public.organizations
+   where id = v_invite.organization_id;
+  -- Report the caller's ACTUAL role (an existing coach accepting an
+  -- admin invite stays coach; the invite is still consumed).
+  return jsonb_build_object('organization_id', v_invite.organization_id,
+    'name', v_org_name, 'role', lower(btrim(v_existing_role)),
+    'already_accepted', false);
+end;
+$function$;
+
+-- ---------------------------------------------------------------------------
+-- 8. Execute hygiene: authenticated only, anon/PUBLIC zero.
+-- ---------------------------------------------------------------------------
+revoke execute on function public.create_organization(text,text,uuid) from anon, public;
+revoke execute on function public.create_coach_invite(uuid,text,text) from anon, public;
+revoke execute on function public.list_coach_invites(uuid) from anon, public;
+revoke execute on function public.revoke_coach_invite(uuid) from anon, public;
+revoke execute on function public.accept_coach_invite(text) from anon, public;
+grant execute on function public.create_organization(text,text,uuid) to authenticated;
+grant execute on function public.create_coach_invite(uuid,text,text) to authenticated;
+grant execute on function public.list_coach_invites(uuid) to authenticated;
+grant execute on function public.revoke_coach_invite(uuid) to authenticated;
+grant execute on function public.accept_coach_invite(text) to authenticated;
+
+commit;
+
+-- Read-backs. Expect: coach_invites RLS on, 0 policies, 0 table grants to
+-- anon/authenticated/PUBLIC; organizations new columns present; 1 unique
+-- creation-request index; 5 RPCs executable by authenticated only.
+select relname as table_name, relrowsecurity as rls_enabled from pg_class
+where relnamespace='public'::regnamespace and relname='coach_invites';
+select count(*) as coach_invites_policies from pg_policies
+where schemaname='public' and tablename='coach_invites';
+select table_name, grantee, privilege_type from information_schema.role_table_grants
+where table_schema='public' and table_name='coach_invites'
+  and grantee in ('anon','authenticated','PUBLIC') order by grantee, privilege_type;
+select column_name, data_type from information_schema.columns
+where table_schema='public' and table_name='organizations'
+  and column_name in ('plan','created_by','creation_request_id','trial_ends_at')
+order by column_name;
+select indexname from pg_indexes where schemaname='public'
+  and indexname in ('organizations_creation_request_uidx','coach_invites_org_idx','coach_invites_email_idx',
+                    'coach_invites_pending_uidx','coach_memberships_org_user_uidx')
+order by indexname;
+select table_name, grantee, privilege_type from information_schema.role_table_grants
+where table_schema='public' and table_name in ('organizations','coach_memberships')
+  and grantee in ('anon','authenticated','PUBLIC')
+  and privilege_type in ('INSERT','UPDATE','DELETE') order by table_name, grantee;
+select p.proname,
+  has_function_privilege('authenticated',p.oid,'execute') as auth_can_execute,
+  has_function_privilege('anon',p.oid,'execute') as anon_can_execute,
+  exists(select 1 from aclexplode(p.proacl) a where a.grantee=0 and a.privilege_type='EXECUTE') as public_can_execute,
+  p.prosecdef as security_definer
+from pg_proc p where p.pronamespace='public'::regnamespace
+  and p.proname in ('create_organization','create_coach_invite','list_coach_invites',
+                    'revoke_coach_invite','accept_coach_invite') order by p.proname;

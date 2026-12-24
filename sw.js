@@ -1,4 +1,4 @@
-const CACHE='rallycoach-test-pwa-v81';
+const CACHE='rallycoach-test-pwa-v82';
 const CACHE_PREFIX='rallycoach-test-pwa-';
 const SHELL=['./','./index.html','./supabase-js.min.js','./manifest.webmanifest','./logo-shield.png','./logo-full.png','./icons/icon-192.png','./icons/icon-512.png','./icons/icon-maskable-512.png'];
 /* S10: per-asset install — one missing asset must not kill the whole

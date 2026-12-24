@@ -37,6 +37,7 @@ body.locked .app{display:none}
 .authbtn:disabled{opacity:.6}
 .autherr{color:#b3402f;background:#fdeeea;border:1px solid #f3c4bc;border-radius:10px;padding:9px 11px;margin-top:12px;display:none}
 #verifyPanel{display:none}
+#resetPanel{display:none}
 .authseg{display:flex;gap:6px;background:#e6f2f2;border-radius:12px;padding:5px;margin:0 0 6px}
 .authseg button{flex:1;border:0;border-radius:9px;padding:10px;font-weight:800;background:transparent;color:#0a2b36}
 .authseg button.active{background:#0a7d8a;color:#fff}
@@ -271,8 +272,24 @@ button.pill{cursor:pointer;font:inherit}
 <div id="authConfirmWrap" style="display:none"><label for="authPass2">Confirm password</label>
 <input id="authPass2" type="password" autocomplete="new-password" placeholder="Type it again"></div>
 <button class="authbtn" id="authBtn" onclick="rcAuthSubmit()">Sign in</button>
+<div class="authrow" id="authForgotWrap"><button type="button" id="authForgot" onclick="rcForgotPassword()">Forgot password?</button></div>
 <div class="authmsg" id="authMsg"></div>
 <div class="autherr" id="authErr"></div>
+</div>
+<div id="resetPanel">
+<h1>Set a new password</h1>
+<p class="sub">Use at least 8 characters.</p>
+<div id="resetFields">
+<label for="resetPass">New password</label>
+<input id="resetPass" type="password" autocomplete="new-password" placeholder="New password">
+<label for="resetPass2">Confirm new password</label>
+<input id="resetPass2" type="password" autocomplete="new-password" placeholder="Type it again">
+<button type="button" class="authbtn" id="resetBtn" onclick="rcSaveNewPassword()">Save new password</button>
+<div class="authrow"><button type="button" id="resetCancelBtn" onclick="rcCancelReset()">Back to sign in</button></div>
+</div>
+<div class="authmsg" id="resetMsg"></div>
+<div class="autherr" id="resetErr"></div>
+<button type="button" class="authbtn" id="resetDoneBtn" style="display:none" onclick="rcFinishReset()">Continue</button>
 </div>
 <div id="verifyPanel">
 <h1>Connection <span>check</span></h1>
@@ -890,6 +907,20 @@ const SUPABASE_PUBLISHABLE_KEY='sb_publishable_aUiXuYkeaG4P_--Eec8I3Q_AcPFAE2s';
 /* P0 multi-coach: no hardcoded organization. RC.org is set from the
    signed-in user's own coach_memberships row (see rcBoot / rcSelectOrg).
    The previous hardcoded-org constant (Joel's org) was removed. */
+/* rc-auth-link:start */
+function rcReadAuthLink(hash,search){
+  const h=new URLSearchParams(String(hash||'').replace(/^#/,''));
+  const q=new URLSearchParams(search||'');
+  if(h.get('error_code')||h.get('error_description')||q.get('error_code')||q.get('error_description'))return 'error';
+  if(h.get('type')==='recovery'&&h.get('access_token'))return 'recovery';
+  return '';
+}
+/* rc-auth-link:end */
+const RC_AUTH_LINK=rcReadAuthLink(location.hash,location.search);
+const RC_RECOVERY_KEY='rc_recovery_pending:'+SUPABASE_URL;
+function rcMarkRecovery(uid){try{localStorage.setItem(RC_RECOVERY_KEY,uid)}catch(e){}}
+function rcRecoveryPending(uid){try{return localStorage.getItem(RC_RECOVERY_KEY)===uid}catch(e){return false}}
+function rcClearRecovery(){try{localStorage.removeItem(RC_RECOVERY_KEY)}catch(e){}}
 const sb=window.supabase.createClient(SUPABASE_URL,SUPABASE_PUBLISHABLE_KEY);
 window.sb=sb;
 const RC={ready:false,org:null,user:null,role:null,isAdmin:false,F:null,D:null,balance:{}};
@@ -918,7 +949,7 @@ const F={
  pkg:{org:'organization_id',player:'player_id',name:'package_name',purchased:'lessons_purchased',used:'lessons_used',date:'purchase_date',status:'status',price:'price',paid:'amount_paid',method:'payment_method'},
  tx:{pkg:'package_id',lesson:'lesson_id',player:'player_id',amount:'credit_change',reason:'reason',date:'created_at'}};
 RC.F=F;
-function authShow(id){document.getElementById('authForm').style.display=id==='form'?'block':'none';document.getElementById('verifyPanel').style.display=id==='verify'?'block':'none'}
+function authShow(id){document.getElementById('authForm').style.display=id==='form'?'block':'none';document.getElementById('verifyPanel').style.display=id==='verify'?'block':'none';document.getElementById('resetPanel').style.display=id==='reset'?'block':'none'}
 function authError(msg){const e=document.getElementById('authErr');e.textContent=msg;e.style.display='block'}
 async function rcSignIn(){
   const btn=document.getElementById('authBtn');btn.disabled=true;btn.textContent='Signing in…';
@@ -926,6 +957,7 @@ async function rcSignIn(){
   const {data,error}=await sb.auth.signInWithPassword({email,password:pass});
   btn.disabled=false;btn.textContent='Sign in';
   if(error){authError(error.message);return}
+  rcClearRecovery();
   rcBoot(data.session);
 }
 async function verifyCols(t){const {error}=await sb.from(t).select(EXPECTED_COLS[t].join(',')).limit(1);return error?(((error.code||'')+' '+error.message).trim()):null}
@@ -1134,6 +1166,7 @@ function rcAuthMode(mode){
   document.getElementById('authSegIn').classList.toggle('active',rcAuthModeState==='in');
   document.getElementById('authSegUp').classList.toggle('active',rcAuthModeState==='up');
   document.getElementById('authConfirmWrap').style.display=rcAuthModeState==='up'?'block':'none';
+  document.getElementById('authForgotWrap').style.display=rcAuthModeState==='up'?'none':'flex';
   document.getElementById('authPass').autocomplete=rcAuthModeState==='up'?'new-password':'current-password';
   document.getElementById('authBtn').textContent=rcAuthModeState==='up'?'Create account':'Sign in';
   document.getElementById('authSub').textContent=rcAuthModeState==='up'
@@ -1142,6 +1175,71 @@ function rcAuthMode(mode){
   document.getElementById('authErr').style.display='none';
 }
 function rcAuthSubmit(){if(rcAuthModeState==='up')rcSignUp();else rcSignIn()}
+async function rcForgotPassword(){
+  const btn=document.getElementById('authForgot');
+  if(btn.disabled)return;
+  document.getElementById('authErr').style.display='none';
+  document.getElementById('authMsg').style.display='none';
+  const email=document.getElementById('authEmail').value.trim();
+  if(!rcValidEmail(email)){authError('Type your email in the Email box first, then tap Forgot password?');return}
+  btn.disabled=true;btn.textContent='Sending…';
+  const offline='Could not send the request. Check your connection and try again.';
+  try{
+    const {error}=await sb.auth.resetPasswordForEmail(email,{redirectTo:location.origin+location.pathname});
+    if(error&&(error.name==='AuthRetryableFetchError'||!navigator.onLine))authError(offline);
+    else authMessage('If that email has a RallyCoach account, a reset email is on its way. Open it on this device and set a new password. If nothing arrives, wait a while and try again.');
+  }catch(e){authError(offline)}
+  finally{btn.disabled=false;btn.textContent='Forgot password?'}
+}
+function rcResetError(msg){const e=document.getElementById('resetErr');e.textContent=msg;e.style.display='block'}
+function rcResetErrorText(err){
+  const code=(err&&err.code)||'',name=(err&&err.name)||'';
+  if(code==='same_password')return 'Choose a password that is different from your old one.';
+  if(code==='weak_password')return 'That password is too weak. Try a longer one.';
+  if(name==='AuthRetryableFetchError'||!navigator.onLine)return 'Could not save. Check your connection and try again.';
+  if((err&&err.status===429))return 'Too many tries. Please wait a few minutes and try again.';
+  return 'Could not save the new password. Tap Back to sign in, then request a new reset link.';
+}
+async function rcSaveNewPassword(){
+  const btn=document.getElementById('resetBtn');
+  if(btn.disabled)return;
+  const cancel=document.getElementById('resetCancelBtn');
+  const p1=document.getElementById('resetPass'),p2=document.getElementById('resetPass2');
+  document.getElementById('resetErr').style.display='none';
+  if(p1.value.length<8){rcResetError('Please choose a password of at least 8 characters.');return}
+  if(p1.value!==p2.value){rcResetError('The two passwords do not match. Please type them again.');return}
+  btn.disabled=true;cancel.disabled=true;btn.textContent='Saving…';
+  try{
+    const {error}=await sb.auth.updateUser({password:p1.value});
+    if(error){rcResetError(rcResetErrorText(error));return}
+    rcClearRecovery();
+    history.replaceState(null,'',location.pathname);
+    p1.value='';p2.value='';
+    document.getElementById('resetFields').style.display='none';
+    const m=document.getElementById('resetMsg');m.textContent='Your password has been changed.';m.style.display='block';
+    document.getElementById('resetDoneBtn').style.display='block';
+  }catch(e){rcResetError(rcResetErrorText(e))}
+  finally{btn.disabled=false;cancel.disabled=false;btn.textContent='Save new password'}
+}
+async function rcFinishReset(){
+  const {data:{session}}=await sb.auth.getSession();
+  if(session){rcBoot(session);return}
+  authShow('form');rcAuthMode('in');authMessage('Sign in with your new password.');
+}
+async function rcCancelReset(){
+  const btn=document.getElementById('resetCancelBtn');
+  if(btn.disabled)return;
+  btn.disabled=true;
+  let failed=false;
+  try{const {error}=await sb.auth.signOut({scope:'local'});failed=!!error}catch(e){failed=true}
+  btn.disabled=false;
+  if(failed){rcResetError('Could not go back yet. Check your connection and tap again.');return}
+  rcClearRecovery();
+  history.replaceState(null,'',location.pathname);
+  document.getElementById('resetPass').value='';
+  document.getElementById('resetPass2').value='';
+  authShow('form');rcAuthMode('in');
+}
 function authMessage(msg){const e=document.getElementById('authMsg');e.textContent=msg;e.style.display='block'}
 async function rcSignUp(){
   const btn=document.getElementById('authBtn');
@@ -1172,7 +1270,7 @@ async function rcSignUp(){
 function rcStoredInviteToken(){try{return sessionStorage.getItem('rc_invite_token')||''}catch(e){return ''}}
 function rcCaptureInviteFromUrl(){
   try{
-    const token=rcParseInviteToken(location.search)||rcParseInviteToken(location.hash);
+    const token=RC_AUTH_LINK?'':(rcParseInviteToken(location.search)||rcParseInviteToken(location.hash));
     if(token){
       sessionStorage.setItem('rc_invite_token',token);
       history.replaceState(null,'',location.pathname);
@@ -1313,8 +1411,29 @@ async function rcRevokeInvite(inviteId){
   }catch(e){toast(rcInviteErrorText((e&&e.message)||String(e)),6000)}
 }
 /* ================= end v81 ================= */
-sb.auth.onAuthStateChange((ev)=>{if(ev==='SIGNED_OUT'){document.body.classList.add('locked');document.getElementById('authGate').classList.remove('hidden');document.getElementById('signOutBar').style.display='none'}});
-(async()=>{rcCaptureInviteFromUrl();const {data:{session}}=await sb.auth.getSession();if(session)rcBoot(session)})();
+sb.auth.onAuthStateChange((ev)=>{if(ev==='SIGNED_OUT'){rcClearRecovery();document.body.classList.add('locked');document.getElementById('authGate').classList.remove('hidden');document.getElementById('signOutBar').style.display='none'}});
+(async()=>{
+  rcCaptureInviteFromUrl();
+  if(RC_AUTH_LINK){
+    const {error}=await sb.auth.initialize();
+    const {data:{session}}=await sb.auth.getSession();
+    if(RC_AUTH_LINK==='error'){
+      history.replaceState(null,'',location.pathname);
+      authShow('form');authError('That email link has expired or was already used. To reset your password, type your email and tap Forgot password?');
+      return;
+    }
+    if(!error&&session){
+      rcMarkRecovery(session.user.id);
+      history.replaceState(null,'',location.pathname);
+      authShow('reset');
+      return;
+    }
+    authShow('form');authError('Could not open the reset link. Check your connection and reload this page. If it still fails, type your email and tap Forgot password?');
+    return;
+  }
+  const {data:{session}}=await sb.auth.getSession();
+  if(session){if(rcRecoveryPending(session.user.id))authShow('reset');else rcBoot(session)}
+})();
 
 </script>
 
